@@ -254,33 +254,6 @@ Interactive documentation is available at `/api-docs`.
 
 ---
 
-## Image Sex Identification
-
-FFDB supports optional male/female tagging on a per-image basis — useful for sexually dimorphic fauna (birds, butterflies, spiders, etc.) and dioecious flora.
-
-**Supported values:** `male`, `female`, `both` (or `null` for unspecified).
-
-### Database
-
-The `images` table includes a nullable `sex VARCHAR(20)` column. Run the migration if upgrading from an earlier version:
-
-```bash
-psql -d ffdb -f backend/src/db/migration_add_image_sex.sql
-```
-
-### Admin UI
-
-- **Featured Image Sex** dropdown on the add/edit species form.
-- **Additional Image Sex** textarea (one per line, matching additional image URLs line-by-line).
-
-### Public Display
-
-- Monochrome SVG icon overlay at **bottom-right** of the main image, gallery cards, and lightbox.
-- Compact icon badge on thumbnail strip buttons.
-- Untagged images show no indicator.
-
----
-
 ## Production Deployment
 
 Refer to [DEPLOYMENT.md](DEPLOYMENT.md) for step-by-step instructions for deploying to VPS, Docker, or cPanel/Passenger shared hosting environments.

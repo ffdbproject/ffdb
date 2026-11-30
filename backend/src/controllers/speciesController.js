@@ -228,6 +228,16 @@ function mapPgError(err) {
  */
 // normalizeImageUrl imported from ../utils/normalize
 
+function normalizeImageSex(value) {
+  if (typeof value !== 'string') return null;
+  const v = value.trim().toLowerCase();
+  if (!v) return null;
+  if (v === 'male' || v === 'm' || v === '♂') return 'male';
+  if (v === 'female' || v === 'f' || v === '♀') return 'female';
+  if (v === 'both' || v === 'pair' || v === 'male & female' || v === 'male and female' || v === 'm/f' || v === '♂♀') return 'both';
+  return null;
+}
+
 function normalizeImages(imagesInput) {
   if (!Array.isArray(imagesInput) || imagesInput.length === 0) {
     return [];
@@ -241,6 +251,7 @@ function normalizeImages(imagesInput) {
       return {
         image_url: normalizeImageUrl(imageUrl),
         image_credit: normalizeOptionalString(img.image_credit, 500),
+        sex: normalizeImageSex(img.sex),
         is_primary: Boolean(img.is_primary),
       };
     })
@@ -633,7 +644,7 @@ async function getSpeciesById(req, res, next) {
 async function buildSpeciesDetailResponse(species) {
   // Fetch all images for this species (use internal species.id)
   const imagesResult = await pool.query(
-    'SELECT id, image_url, image_credit, is_primary, created_at FROM images WHERE species_id = $1 ORDER BY is_primary DESC, created_at ASC',
+    'SELECT id, image_url, image_credit, sex, is_primary, created_at FROM images WHERE species_id = $1 ORDER BY is_primary DESC, created_at ASC',
     [species.id]
   );
 
@@ -945,11 +956,11 @@ async function createSpecies(req, res, next) {
       const imgPlaceholders = [];
       let imgIdx = 1;
       for (const img of normalizedImages) {
-        imgPlaceholders.push(`($${imgIdx++}, $${imgIdx++}, $${imgIdx++}, $${imgIdx++})`);
-        imgValues.push(newSpecies.id, img.image_url, img.image_credit, img.is_primary || false);
+        imgPlaceholders.push(`($${imgIdx++}, $${imgIdx++}, $${imgIdx++}, $${imgIdx++}, $${imgIdx++})`);
+        imgValues.push(newSpecies.id, img.image_url, img.image_credit, img.sex || null, img.is_primary || false);
       }
       await client.query(
-        `INSERT INTO images (species_id, image_url, image_credit, is_primary)
+        `INSERT INTO images (species_id, image_url, image_credit, sex, is_primary)
          VALUES ${imgPlaceholders.join(', ')}`,
         imgValues
       );
@@ -1270,9 +1281,9 @@ async function updateSpecies(req, res, next) {
 
       for (const img of normalizedImages) {
         await client.query(
-          `INSERT INTO images (species_id, image_url, image_credit, is_primary)
-           VALUES ($1, $2, $3, $4)`,
-          [id, img.image_url, img.image_credit, img.is_primary]
+          `INSERT INTO images (species_id, image_url, image_credit, sex, is_primary)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [id, img.image_url, img.image_credit, img.sex || null, img.is_primary]
         );
       }
     }
@@ -1435,9 +1446,53 @@ function invalidateStatsCache() { statsCache.public = null; statsCache.admin = n
 
 async function getStats(req, res, next) {
   try {
-    const isAdmin = isAdminAuthorized(req);
+    const user = getUserFromRequest(req);
+    const isAdmin = user?.role === 'admin';
+    const isContributor = user?.role === 'contributor' && Boolean(user?.label);
     const scope = req.query.scope; // 'admin' or 'published'
     const forAdmin = isAdmin && scope === 'admin';
+    const forContributor = isContributor && scope === 'admin';
+
+    if (forContributor) {
+      const [myResult, siteResult] = await Promise.all([
+        pool.query(`
+          SELECT
+            COUNT(*) AS total_all,
+            COUNT(*) FILTER (WHERE category = 'flora') AS flora_all,
+            COUNT(*) FILTER (WHERE category = 'fauna') AS fauna_all,
+            COUNT(*) FILTER (WHERE status = 'published') AS published_count,
+            COUNT(*) FILTER (WHERE status = 'draft') AS draft_count,
+            COUNT(*) FILTER (WHERE status = 'pending_review') AS pending_count
+          FROM species
+          WHERE contributed_by = $1
+        `, [user.label]),
+        pool.query(`
+          SELECT
+            COUNT(*) FILTER (WHERE status = 'published') AS published_count,
+            COUNT(*) FILTER (WHERE status = 'published' AND category = 'flora') AS published_flora_count,
+            COUNT(*) FILTER (WHERE status = 'published' AND category = 'fauna') AS published_fauna_count
+          FROM species
+        `),
+      ]);
+
+      const myRow = myResult.rows[0];
+      const siteRow = siteResult.rows[0];
+      return res.json({
+        success: true,
+        data: {
+          total: parseInt(myRow.total_all, 10),
+          flora_count: parseInt(myRow.flora_all, 10),
+          fauna_count: parseInt(myRow.fauna_all, 10),
+          published_count: parseInt(myRow.published_count, 10),
+          draft_count: parseInt(myRow.draft_count, 10),
+          pending_count: parseInt(myRow.pending_count, 10),
+          site_published_count: parseInt(siteRow.published_count, 10),
+          site_flora_count: parseInt(siteRow.published_flora_count, 10),
+          site_fauna_count: parseInt(siteRow.published_fauna_count, 10),
+        },
+      });
+    }
+
     const cacheKey = forAdmin ? 'admin' : 'public';
 
     // Return cached stats if still fresh
@@ -1604,6 +1659,7 @@ async function uploadImage(req, res, next) {
     const { id } = req.params;
     const is_primary = req.body.is_primary === 'true';
     const image_credit = req.body.image_credit ? (req.body.image_credit.trim() || null) : null;
+    const sex = normalizeImageSex(req.body.sex);
 
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'No image file uploaded.' });
@@ -1623,10 +1679,10 @@ async function uploadImage(req, res, next) {
     }
 
     const result = await pool.query(
-      `INSERT INTO images (species_id, image_url, image_credit, is_primary)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO images (species_id, image_url, image_credit, sex, is_primary)
+       VALUES ($1, $2, $3, $4, $5)
        RETURNING *`,
-      [id, image_url, image_credit, is_primary]
+      [id, image_url, image_credit, sex, is_primary]
     );
 
     res.status(201).json({

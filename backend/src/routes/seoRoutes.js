@@ -32,8 +32,13 @@ router.get('/sitemap.xml', async (req, res, next) => {
       { url: '/species', priority: 0.8, lastmod: today },
       { url: '/contribute', priority: 0.5 },
       { url: '/about', priority: 0.4 },
+      { url: '/donate', priority: 0.4 },
       { url: '/team', priority: 0.3 },
       { url: '/api-docs', priority: 0.3 },
+      { url: '/report-problem', priority: 0.3 },
+      { url: '/contact', priority: 0.3 },
+      { url: '/privacy', priority: 0.2 },
+      { url: '/terms', priority: 0.2 },
     ];
 
     for (const item of staticUrls) {

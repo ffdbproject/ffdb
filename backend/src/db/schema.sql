@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS images (
     species_id INTEGER NOT NULL,
     image_url  VARCHAR(500) NOT NULL,      -- Local path, e.g., /uploads/species/123/photo1.jpg
     image_credit VARCHAR(500),             -- Photo credit/attribution, e.g., "© John Doe" or "Photo by Jane Smith"
+    sex        VARCHAR(20),                -- Optional specimen sex: 'male', 'female', 'both', or NULL
     is_primary BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 

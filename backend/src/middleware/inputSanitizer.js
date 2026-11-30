@@ -29,6 +29,10 @@ function sanitizeValue(value, maxLength = 10000) {
       allowedAttributes: {
         'a': ['href', 'target', 'rel']
       },
+      allowedSchemes: ['http', 'https', 'mailto'],
+      transformTags: {
+        'a': sanitizeHtml.simpleTransform('a', { rel: 'noopener noreferrer' }),
+      },
     });
 
     return cleanHTML.trim();

@@ -164,7 +164,9 @@ async function importDatabase(req, res) {
       if (Array.isArray(s.images)) {
         for (const img of s.images) {
           if (!img || !img.image_url) continue;
-          await client.query(`INSERT INTO images (species_id, image_url, image_credit, is_primary) VALUES ($1,$2,$3,$4)`, [newId, img.image_url, img.image_credit || null, !!img.is_primary]);
+          const rawSex = typeof img.sex === 'string' ? img.sex.trim().toLowerCase() : null;
+          const sex = ['male', 'female', 'both'].includes(rawSex) ? rawSex : null;
+          await client.query(`INSERT INTO images (species_id, image_url, image_credit, sex, is_primary) VALUES ($1,$2,$3,$4,$5)`, [newId, img.image_url, img.image_credit || null, sex, !!img.is_primary]);
         }
       }
 

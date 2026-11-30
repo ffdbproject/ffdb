@@ -31,7 +31,7 @@ router.get('/openapi.json', (req, res) => {
       '/api/public/data-dump': {
         get: {
           summary: 'Bulk download published dataset',
-          description: 'Unauthenticated bulk download for researchers. JSON and CSV formats include Bengali names, taxonomy authority metadata, global and Bangladesh conservation statuses with assessment years, residency, images, references, links, and publication timestamps.',
+          description: 'Unauthenticated bulk download for researchers. JSON and CSV formats include Bangla names, taxonomy authority metadata, global and Bangladesh conservation statuses with assessment years, residency, images, references, links, and publication timestamps.',
           parameters: [
             { name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'csv'], default: 'json' } },
           ],

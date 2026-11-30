@@ -9,6 +9,7 @@
 const { pool } = require('../config/db');
 const { enrichByScientificName } = require('../services/enrichmentService');
 const { normalizeImageUrl } = require('../utils/normalize');
+const redisClient = require('../utils/redisClient');
 
 async function getEnrichmentData(id) {
   if (!/^[0-9]+$/.test(id)) {
@@ -159,10 +160,13 @@ async function enrichSpeciesById(req, res, next) {
     }
 
     if (enriched.external_links && Object.keys(enriched.external_links).length > 0) {
-      // Get existing to merge
+      // Get existing to merge, preserving non-empty manually curated links
       const existingLinksRes = await client.query('SELECT external_links FROM species WHERE id = $1', [id]);
       const existingLinks = existingLinksRes.rows[0]?.external_links || {};
-      const newLinks = { ...existingLinks, ...enriched.external_links };
+      const cleanExisting = Object.fromEntries(
+        Object.entries(existingLinks).filter(([, val]) => typeof val === 'string' && val.trim() !== '')
+      );
+      const newLinks = { ...enriched.external_links, ...cleanExisting };
       await client.query('UPDATE species SET external_links = $1 WHERE id = $2', [JSON.stringify(newLinks), id]);
       updates.external_links_added = true;
       console.log('[Enrich] Added external links');
@@ -217,6 +221,18 @@ async function enrichSpeciesById(req, res, next) {
 
     await client.query('COMMIT');
     console.log(`[Enrich] Committed transaction for species ${id}`);
+
+    // Invalidate cached species entries if Redis is active
+    try {
+      const pidRes = await pool.query('SELECT public_id FROM species WHERE id = $1', [id]);
+      const publicId = pidRes.rows[0]?.public_id;
+      await redisClient.del(`species:${id}`);
+      if (publicId) {
+        await redisClient.del(`species:${publicId}`);
+      }
+    } catch (cacheErr) {
+      console.warn('[Enrich] Cache invalidation skipped:', cacheErr.message);
+    }
 
     res.json({
       success: true,

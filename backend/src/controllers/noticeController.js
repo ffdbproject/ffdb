@@ -31,8 +31,16 @@ function serializeNotice(row) {
   };
 }
 
+const ACTIVE_NOTICE_TTL_MS = 30 * 1000;
+let activeNoticeCache = { data: null, expiresAt: 0 };
+
 async function getActiveNotice(req, res, next) {
   try {
+    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+    if (Date.now() < activeNoticeCache.expiresAt) {
+      return res.json({ success: true, data: activeNoticeCache.data });
+    }
+
     const result = await pool.query(`
       SELECT id, title, message, style, is_active, starts_at, ends_at, dismissible, updated_at
       FROM site_notice
@@ -42,7 +50,9 @@ async function getActiveNotice(req, res, next) {
         AND (ends_at IS NULL OR ends_at >= NOW())
         AND message <> ''
     `);
-    res.json({ success: true, data: serializeNotice(result.rows[0]) });
+    const serialized = serializeNotice(result.rows[0]);
+    activeNoticeCache = { data: serialized, expiresAt: Date.now() + ACTIVE_NOTICE_TTL_MS };
+    res.json({ success: true, data: serialized });
   } catch (err) {
     next(err);
   }
@@ -95,6 +105,7 @@ async function updateNotice(req, res, next) {
       RETURNING *
     `, [title || null, safeMessage, style, Boolean(is_active), starts_at || null, ends_at || null, Boolean(dismissible)]);
 
+    activeNoticeCache = { data: null, expiresAt: 0 };
     res.json({ success: true, data: serializeNotice(result.rows[0]) });
   } catch (err) {
     next(err);

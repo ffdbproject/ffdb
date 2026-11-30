@@ -40,7 +40,7 @@ async function getPublicDataDump(req, res) {
 
     // 3. Fetch primary and secondary images for published species
     const imagesRes = await pool.query(
-      `SELECT species_id, image_url, image_credit, is_primary
+      `SELECT species_id, image_url, image_credit, sex, is_primary
        FROM images
        ORDER BY is_primary DESC, id ASC`
     );
@@ -50,6 +50,7 @@ async function getPublicDataDump(req, res) {
       imagesMap[img.species_id].push({
         image_url: img.image_url,
         image_credit: img.image_credit,
+        sex: img.sex || null,
         is_primary: img.is_primary
       });
     });

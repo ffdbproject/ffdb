@@ -304,6 +304,13 @@ if (process.env.NODE_ENV === 'production') {
         return;
       }
 
+      if (/[/\\](?:favicon\.ico|favicon\.svg|favicon-32x32\.png|favicon-96x96\.png|apple-touch-icon\.png|site\.webmanifest)$/i.test(filePath)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+        return;
+      }
+
       if (longCacheAssetRegex.test(filePath)) {
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       }

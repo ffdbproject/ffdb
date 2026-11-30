@@ -31,6 +31,7 @@ export default function AdminLoginPage() {
     <div className="admin-page-container">
       <Helmet>
         <title>Admin Authentication - FFDB</title>
+        <meta name="robots" content="noindex, nofollow" />
       </Helmet>
 
       <div className="admin-card-wrapper">

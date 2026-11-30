@@ -13,13 +13,15 @@
 // ============================================================
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import { speciesAPI, gbifAPI, authAPI, teamAPI, databaseAPI, noticeAPI } from '../services/api';
+import { speciesAPI, gbifAPI, authAPI, teamAPI, noticeAPI } from '../services/api';
 import SafeImage from '../components/SafeImage';
 import LoadingSpinner from './_SharedLoading';
-import ThemeToggle from '../components/ThemeToggle';
+import AdminHeader from '../components/AdminHeader';
 import { preloadRoute } from '../utils/routePreload';
+import { normalizeImageSex } from '../utils/imageSex';
 
 // ---- Status workflow helpers ----
 const STATUS_FLOW = {
@@ -57,8 +59,10 @@ const EMPTY_FORM = {
   location_coordinates: [],
   featured_image_url: '',
   featured_image_credit: '',
+  featured_image_sex: '',
   additional_image_urls: '',
   additional_image_credits: '',
+  additional_image_sexes: '',
   status: 'published',
   taxonomy: { kingdom: '', phylum: '', class: '', order: '', family: '', genus: '', taxonomic_authority: '', authority_year: '' },
 };
@@ -118,24 +122,6 @@ export default function AdminPage() {
 
   const isAdmin = userRole === 'admin';
 
-  const tabs = isAdmin
-    ? [
-        { id: 'dashboard', label: 'Dashboard' },
-        { id: 'species', label: 'Manage Species' },
-        { id: 'reports', label: 'Reports' },
-        { id: 'team', label: 'Team' },
-        { id: 'notice', label: 'Site Notice' },
-        { id: 'gbif', label: 'Import from GBIF' },
-      ]
-    : [
-        { id: 'species', label: 'My Submissions' },
-      ];
-
-  // Default contributor to species tab
-  if (!isAdmin && activeTab === 'dashboard') {
-      setActiveTab('species');
-  }
-
   // Redirect unauthenticated users to the dedicated login page
   if (!isAuthenticated) {
     navigate('/admin/login', { replace: true });
@@ -149,78 +135,17 @@ export default function AdminPage() {
         <meta name="robots" content="noindex, nofollow" />
         <meta property="og:site_name" content="FFDB" />
       </Helmet>
-      {/* ---- Admin Topbar ---- */}
-      <div className="admin-topbar-shell" style={{
-        background: 'var(--bg-card)',
-        borderBottom: '1px solid var(--border-color)',
-        padding: '0 32px',
-        position: 'relative',
-        zIndex: 900,
-      }}>
-        <div className="container admin-topbar-inner" style={{ display: 'flex', alignItems: 'center', gap: '8px', height: '56px' }}>
-          <h1 style={{ fontSize: '20px', fontWeight: 800, marginRight: '28px', letterSpacing: '-0.3px' }}>
-            <span style={{ color: 'var(--accent-primary)' }}>FFDB</span> Admin
-          </h1>
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              id={`admin-tab-${t.id}`}
-              onClick={() => setActiveTab(t.id)}
-              style={{
-                padding: '8px 18px',
-                borderRadius: '8px',
-                fontSize: '13px',
-                fontWeight: activeTab === t.id ? 700 : 500,
-                background: activeTab === t.id ? 'var(--accent-subtle)' : 'transparent',
-                color: activeTab === t.id ? 'var(--accent-primary)' : 'var(--text-secondary)',
-                border: 'none',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '7px',
-                transition: 'var(--transition-fast)',
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
-          <span style={{
-            display: 'inline-block',
-            padding: '3px 10px',
-            borderRadius: '12px',
-            fontSize: '11px',
-            fontWeight: 600,
-            letterSpacing: '0.5px',
-            textTransform: 'uppercase',
-            background: isAdmin ? 'rgba(45, 138, 78, 0.12)' : 'rgba(59, 130, 246, 0.12)',
-            color: isAdmin ? '#2d8a4e' : '#3b82f6',
-            marginRight: '12px',
-            marginLeft: 'auto',
-          }}>
-            {isAdmin ? 'Admin' : 'Contributor'}
-          </span>
-          <ThemeToggle />
-          <button
-            onClick={handleLogout}
-            style={{
-              padding: '8px 18px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: 500,
-              background: 'transparent',
-              color: 'var(--text-secondary)',
-              border: 'none',
-              cursor: 'pointer',
-            }}
-          >
-            Logout
-          </button>
-        </div>
-      </div>
+
+      <AdminHeader
+        userRole={userRole}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onLogout={handleLogout}
+      />
 
       {/* ---- Tab Content ---- */}
       <div className="container" style={{ paddingTop: '32px', paddingBottom: '80px' }}>
-        {activeTab === 'dashboard' && <DashboardTab />}
+        {activeTab === 'dashboard' && <DashboardTab userRole={userRole} />}
         {activeTab === 'species'   && <SpeciesManagerTab userRole={userRole} />}
         {activeTab === 'reports'   && <ReportsManagerTab />}
         {activeTab === 'team'      && <TeamManagerTab />}
@@ -234,9 +159,10 @@ export default function AdminPage() {
 // ============================================================
 //  DASHBOARD TAB — Stats overview
 // ============================================================
-function DashboardTab() {
+function DashboardTab({ userRole = 'admin' }) {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const isContributor = userRole === 'contributor';
 
   useEffect(() => {
     speciesAPI.getStats({ scope: 'admin' })
@@ -247,20 +173,37 @@ function DashboardTab() {
 
   if (loading) return <LoadingSpinner />;
 
-  const cards = stats ? [
+  const cards = stats ? (isContributor ? [
+    { label: 'My Total Submitted', value: stats.total, color: 'var(--accent-primary)' },
+    { label: 'My Published', value: stats.published_count, color: '#2d8a4e' },
+    { label: 'Pending Review', value: stats.pending_count, color: '#f9a825' },
+    { label: 'My Drafts', value: stats.draft_count, color: '#6c757d' },
+    { label: 'My Flora', value: stats.flora_count, color: 'var(--flora-color)' },
+    { label: 'My Fauna', value: stats.fauna_count, color: 'var(--fauna-color)' },
+  ] : [
     { label: 'Total Species', value: stats.total, color: 'var(--accent-primary)' },
     { label: 'Flora', value: stats.flora_count, color: 'var(--flora-color)' },
     { label: 'Fauna', value: stats.fauna_count, color: 'var(--fauna-color)' },
     { label: 'Published', value: stats.published_count, color: '#2d8a4e' },
     { label: 'Pending Review', value: stats.pending_count, color: '#f9a825' },
     { label: 'Drafts', value: stats.draft_count, color: '#6c757d' },
+  ]) : [];
+
+  const siteTotals = stats && isContributor ? [
+    { label: 'Total Published in FFDB', value: stats.site_published_count ?? 0, color: 'var(--accent-primary)' },
+    { label: 'Published Flora', value: stats.site_flora_count ?? 0, color: 'var(--flora-color)' },
+    { label: 'Published Fauna', value: stats.site_fauna_count ?? 0, color: 'var(--fauna-color)' },
   ] : [];
 
   return (
     <div>
-      <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '6px' }}>Dashboard Overview</h2>
+      <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '6px' }}>
+        {isContributor ? 'Contributor Dashboard' : 'Dashboard Overview'}
+      </h2>
       <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '28px' }}>
-        Flora and Fauna Database of Bangladesh — Admin Panel
+        {isContributor
+          ? 'Track your submitted species, publication status, and overall database totals'
+          : 'Flora and Fauna Database of Bangladesh — Admin Panel'}
       </p>
 
       {!stats ? (
@@ -270,14 +213,32 @@ function DashboardTab() {
           <p>Make sure the backend API is running.</p>
         </div>
       ) : (
-        <div className="stats-grid">
-          {cards.map((c) => (
-            <div className="stat-card" key={c.label} style={{ borderTop: `3px solid ${c.color}` }}>
-              <h3>{c.label}</h3>
-              <div className="value" style={{ color: c.color }}>{c.value}</div>
+        <>
+          <div className="stats-grid">
+            {cards.map((c) => (
+              <div className="stat-card" key={c.label} style={{ borderTop: `3px solid ${c.color}` }}>
+                <h3>{c.label}</h3>
+                <div className="value" style={{ color: c.color }}>{c.value}</div>
+              </div>
+            ))}
+          </div>
+
+          {isContributor && siteTotals.length > 0 && (
+            <div style={{ marginTop: '24px' }}>
+              <h3 style={{ fontSize: '15px', fontWeight: 700, marginBottom: '12px', color: 'var(--text-secondary)' }}>
+                Overall Database Totals (Published)
+              </h3>
+              <div className="stats-grid">
+                {siteTotals.map((c) => (
+                  <div className="stat-card" key={c.label} style={{ borderTop: `3px solid ${c.color}` }}>
+                    <h3>{c.label}</h3>
+                    <div className="value" style={{ color: c.color }}>{c.value}</div>
+                  </div>
+                ))}
+              </div>
             </div>
-          ))}
-        </div>
+          )}
+        </>
       )}
 
       {/* Quick-start info */}
@@ -290,11 +251,15 @@ function DashboardTab() {
       }}>
         <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '14px' }}>Workflow Guide</h3>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
-          {[
+          {(isContributor ? [
+            { step: '1', title: 'Add New Species', desc: 'Create a draft entry with scientific name, taxonomy, and photos.' },
+            { step: '2', title: 'Enrich & Verify', desc: 'Use Auto-Enrich and add Bangla names, habitat, and coordinates.' },
+            { step: '3', title: 'Submit for Review', desc: 'Send your draft to admins for verification and publishing.' },
+          ] : [
             { step: '1', title: 'Import from GBIF', desc: 'Search the global database and import species data.' },
-            { step: '2', title: 'Edit & Enrich', desc: 'Add Bengali names, habitat info, and local coordinates.' },
+            { step: '2', title: 'Edit & Enrich', desc: 'Add Bangla names, habitat info, and local coordinates.' },
             { step: '3', title: 'Review & Publish', desc: 'Submit for review, then approve to publish live.' },
-          ].map((s) => (
+          ]).map((s) => (
             <div key={s.step} style={{
               padding: '20px',
               background: 'var(--bg-primary)',
@@ -379,63 +344,6 @@ function SpeciesManagerTab({ userRole = 'admin' }) {
 
   useEffect(() => { fetchSpecies(); }, [fetchSpecies]);
 
-  // ---- Export Database ----
-  const handleExport = async () => {
-    try {
-      showToast('Exporting database...', 'success');
-      const res = await databaseAPI.export();
-      if (res.success && res.data) {
-        const jsonStr = JSON.stringify(res.data, null, 2);
-        const blob = new Blob([jsonStr], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `ffdb-backup-${new Date().toISOString().split('T')[0]}.json`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        showToast('Export complete', 'success');
-      }
-    } catch (err) {
-      console.error(err);
-      showToast('Export failed', 'error');
-    }
-  };
-
-  // ---- Import Database ----
-  const handleImportClick = () => {
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = '.json';
-    fileInput.onchange = async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      
-      const reader = new FileReader();
-      reader.onload = async (event) => {
-        try {
-          const json = JSON.parse(event.target.result);
-          if (!window.confirm('This will merge the uploaded data into the existing database. Proceed?')) return;
-          
-          showToast('Importing database...', 'success');
-          const res = await databaseAPI.import(json);
-          if (res.success) {
-            showToast(res.message, 'success');
-            fetchSpecies();
-          } else {
-            showToast(res.message || 'Import failed', 'error');
-          }
-        } catch (err) {
-          console.error(err);
-          showToast('Invalid JSON file or import error', 'error');
-        }
-      };
-      reader.readAsText(file);
-    };
-    fileInput.click();
-  };
-
   // ---- Status workflow action ----
   const advanceStatus = async (id, currentStatus) => {
     const flow = STATUS_FLOW[currentStatus];
@@ -506,8 +414,10 @@ function SpeciesManagerTab({ userRole = 'admin' }) {
         location_coordinates: s.location_coordinates || [],
         featured_image_url: featuredImage?.image_url || '',
         featured_image_credit: featuredImage?.image_credit || '',
+        featured_image_sex: featuredImage?.sex || '',
         additional_image_urls: additionalImages.map((img) => img.image_url).join('\n'),
         additional_image_credits: additionalImages.map((img) => img.image_credit || '').join('\n'),
+        additional_image_sexes: additionalImages.map((img) => img.sex || '').join('\n'),
         status: s.status || 'draft',
         taxonomy: {
           kingdom: s.taxonomy?.kingdom || '',
@@ -538,6 +448,7 @@ function SpeciesManagerTab({ userRole = 'admin' }) {
 
     const featuredImageUrl = formData.featured_image_url?.trim();
     const featuredImageCredit = formData.featured_image_credit?.trim();
+    const featuredImageSex = normalizeImageSex(formData.featured_image_sex || '');
     const additionalImageUrls = (formData.additional_image_urls || '')
       .split(/\r?\n|,/) 
       .map((url) => url.trim())
@@ -545,8 +456,11 @@ function SpeciesManagerTab({ userRole = 'admin' }) {
     const additionalImageCredits = (formData.additional_image_credits || '')
       .split(/\r?\n/)
       .map((credit) => credit.trim());
-    // Only rebuild images if the user changed the URL fields or featured credit
-    // Otherwise preserve existing DB images with their credits
+    const additionalImageSexes = (formData.additional_image_sexes || '')
+      .split(/\r?\n/)
+      .map((sex) => normalizeImageSex(sex));
+    // Only rebuild images if the user changed the URL fields, credits, or sex tags
+    // Otherwise preserve existing DB images with their metadata
     let images = [];
     const originalAdditionalUrls = dbImagesBackup
       .filter((img) => !img.is_primary)
@@ -558,24 +472,35 @@ function SpeciesManagerTab({ userRole = 'admin' }) {
       .map((img) => img.image_credit || '')
       .join('\n');
 
+    const originalAdditionalSexes = dbImagesBackup
+      .filter((img) => !img.is_primary)
+      .map((img) => img.sex || '')
+      .join('\n');
+
     const originalFeatured = dbImagesBackup.find((img) => img.is_primary) || {};
     const originalFeaturedUrl = originalFeatured.image_url || '';
     const originalFeaturedCredit = originalFeatured.image_credit || '';
+    const originalFeaturedSex = originalFeatured.sex || '';
 
     const urlsChanged = formData.additional_image_urls !== originalAdditionalUrls;
     const creditsChanged = formData.additional_image_credits !== originalAdditionalCredits;
-    const featuredChanged = (formData.featured_image_url || '') !== originalFeaturedUrl || (formData.featured_image_credit || '') !== originalFeaturedCredit;
+    const sexesChanged = (formData.additional_image_sexes || '') !== originalAdditionalSexes;
+    const featuredChanged =
+      (formData.featured_image_url || '') !== originalFeaturedUrl ||
+      (formData.featured_image_credit || '') !== originalFeaturedCredit ||
+      (formData.featured_image_sex || '') !== originalFeaturedSex;
 
-    if (editingId && !urlsChanged && !creditsChanged && !featuredChanged && pendingImages.featured === null && pendingImages.additional.length === 0) {
-      // No changes to URLs or uploads - use DB images as-is, only update featured credit
+    if (editingId && !urlsChanged && !creditsChanged && !sexesChanged && !featuredChanged && pendingImages.featured === null && pendingImages.additional.length === 0) {
+      // No changes to URLs, credits, sex tags, or uploads - use DB images as-is
       const dbImages = dbImagesBackup.filter((img) => Boolean(img.image_url));
       images = dbImages.map((img) => ({
         image_url: img.image_url,
         image_credit: img.is_primary ? (featuredImageCredit || img.image_credit || null) : img.image_credit,
+        sex: img.is_primary ? featuredImageSex : (img.sex || null),
         is_primary: img.is_primary,
       }));
     } else {
-      // User changed URLs or uploaded files - rebuild images array
+      // User changed URLs/metadata or uploaded files - rebuild images array
       const uniqueUrls = [...new Set([
         ...(featuredImageUrl ? [featuredImageUrl] : []),
         ...additionalImageUrls,
@@ -586,6 +511,9 @@ function SpeciesManagerTab({ userRole = 'admin' }) {
         image_credit: idx === 0
           ? featuredImageCredit || null
           : (additionalImageCredits[idx - 1] || null),
+        sex: idx === 0
+          ? featuredImageSex
+          : (additionalImageSexes[idx - 1] || null),
         is_primary: idx === 0,
       }));
     }
@@ -626,12 +554,15 @@ function SpeciesManagerTab({ userRole = 'admin' }) {
       if (speciesIdForUploads && (pendingImages.featured || pendingImages.additional.length > 0)) {
         try {
           if (pendingImages.featured) {
-              await speciesAPI.uploadImage(speciesIdForUploads, pendingImages.featured, true, featuredImageCredit);
+              await speciesAPI.uploadImage(speciesIdForUploads, pendingImages.featured, true, featuredImageCredit, featuredImageSex || '');
           }
 
           if (pendingImages.additional.length > 0) {
-            for (const file of pendingImages.additional) {
-              await speciesAPI.uploadImage(speciesIdForUploads, file, false);
+            for (let i = 0; i < pendingImages.additional.length; i++) {
+              const file = pendingImages.additional[i];
+              const fileCredit = additionalImageCredits[additionalImageUrls.length + i] || additionalImageCredits[i] || '';
+              const fileSex = additionalImageSexes[additionalImageUrls.length + i] || additionalImageSexes[i] || '';
+              await speciesAPI.uploadImage(speciesIdForUploads, file, false, fileCredit, fileSex);
             }
           }
 
@@ -1001,16 +932,24 @@ function GBIFImportTab() {
     <div>
       {toast && <Toast message={toast.message} type={toast.type} />}
 
-      <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '6px' }}>Import from GBIF</h2>
-      <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '24px' }}>
-        Search the <a href="https://www.gbif.org" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-primary)', textDecoration: 'underline' }}>Global Biodiversity Information Facility</a> and import species data into FFDB as a draft.
-      </p>
+      <div className="admin-section-header" style={{ marginBottom: '20px' }}>
+        <div>
+          <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '4px' }}>Import from GBIF</h2>
+          <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: 0 }}>
+            Search the <a href="https://www.gbif.org" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-primary)', textDecoration: 'underline' }}>Global Biodiversity Information Facility</a> and import species data into FFDB as a draft.
+          </p>
+        </div>
+      </div>
 
       {/* Search bar */}
       <form onSubmit={handleSearch} style={{ marginBottom: '28px' }}>
-        <div className="search-bar-wrap" style={{ maxWidth: '600px' }}>
+        <div className="search-bar-wrap" style={{ maxWidth: '640px' }}>
+          <svg className="search-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
           <input
-            type="text"
+            type="search"
             id="gbif-search-input"
             placeholder="Search GBIF (e.g. Panthera tigris, Mangifera indica)"
             value={query}
@@ -1022,23 +961,45 @@ function GBIFImportTab() {
         </div>
       </form>
 
+      {/* Initial empty prompt before first search */}
+      {!searching && results.length === 0 && !query && (
+        <div style={{
+          background: 'var(--bg-card)',
+          border: '1px dashed var(--border-color)',
+          borderRadius: 'var(--radius)',
+          padding: '40px 24px',
+          textAlign: 'center',
+          color: 'var(--text-muted)',
+          maxWidth: '640px',
+        }}>
+          <div style={{ fontWeight: 600, fontSize: '15px', color: 'var(--text-primary)', marginBottom: '6px' }}>
+            Search by scientific or common name
+          </div>
+          <p style={{ margin: 0, fontSize: '13.5px' }}>
+            Select any matching record to preview its taxonomy, description, and reference images before importing as a draft.
+          </p>
+        </div>
+      )}
+
       {/* Layout: results + preview side by side */}
-      <div className="gbif-layout" style={{ display: 'grid', gridTemplateColumns: preview ? '1fr 1fr' : '1fr', gap: '28px', alignItems: 'start' }}>
+      <div className="gbif-layout" style={{ display: 'grid', gridTemplateColumns: preview ? '1fr 1fr' : '1fr', gap: '24px', alignItems: 'start' }}>
         {/* Results list */}
         {results.length > 0 && (
           <div>
-            <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px' }}>
+            <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px', fontWeight: 500 }}>
               Showing {results.length} of {totalResults.toLocaleString()} results
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {results.map((r) => (
                 <button
                   key={r.gbif_key}
+                  type="button"
                   onClick={() => handlePreview(r.gbif_key)}
                   style={{
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
+                    gap: '12px',
                     padding: '14px 18px',
                     background: preview?.gbif_key === r.gbif_key ? 'var(--accent-subtle)' : 'var(--bg-card)',
                     border: `1px solid ${preview?.gbif_key === r.gbif_key ? 'var(--accent-primary)' : 'var(--border-color)'}`,
@@ -1049,14 +1010,14 @@ function GBIFImportTab() {
                     transition: 'var(--transition-fast)',
                   }}
                 >
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: '14px', fontStyle: 'italic' }}>{r.scientific_name}</div>
-                    {r.english_name && <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{r.english_name}</div>}
-                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: '14px', fontStyle: 'italic', color: 'var(--text-primary)' }}>{r.scientific_name}</div>
+                    {r.english_name && <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginTop: '2px' }}>{r.english_name}</div>}
+                    <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
                       {[r.family, r.order, r.kingdom].filter(Boolean).join(' · ')}
                     </div>
                   </div>
-                  <span style={{ fontSize: '10px', color: 'var(--text-muted)', letterSpacing: '0.5px' }}>
+                  <span className="status-badge draft" style={{ flexShrink: 0 }}>
                     {r.status}
                   </span>
                 </button>
@@ -1080,9 +1041,10 @@ function GBIFImportTab() {
             background: 'var(--bg-card)',
             border: '1px solid var(--border-color)',
             borderRadius: 'var(--radius)',
-            padding: '28px',
+            padding: '24px',
             position: 'sticky',
-            top: '160px',
+            top: '76px',
+            boxShadow: 'var(--shadow)',
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '20px' }}>
               <div>
@@ -1552,10 +1514,17 @@ function NoticeManagerTab() {
     });
   };
 
+  const [toast, setToast] = useState(null);
+
+  const showToast = (message, type = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3500);
+  };
+
   const handleSave = async (event) => {
     event.preventDefault();
     if (!form.message.trim()) {
-      alert('Notice message is required.');
+      showToast('Notice message is required.', 'error');
       return;
     }
     setSaving(true);
@@ -1567,9 +1536,9 @@ function NoticeManagerTab() {
         starts_at: form.starts_at ? new Date(form.starts_at).toISOString() : null,
         ends_at: form.ends_at ? new Date(form.ends_at).toISOString() : null,
       });
-      alert('Site notice saved.');
+      showToast('Site notice saved.');
     } catch (err) {
-      alert(err.message || 'Failed to save site notice.');
+      showToast(err.message || 'Failed to save site notice.', 'error');
     } finally {
       setSaving(false);
     }
@@ -1577,34 +1546,123 @@ function NoticeManagerTab() {
 
   if (loading) return <LoadingSpinner />;
 
+  const previewToneMap = {
+    info: { bg: 'rgba(13, 124, 102, 0.08)', border: 'rgba(13, 124, 102, 0.25)', color: 'var(--accent-primary)' },
+    warning: { bg: 'rgba(249, 168, 37, 0.1)', border: 'rgba(249, 168, 37, 0.3)', color: '#d97706' },
+    success: { bg: 'rgba(45, 138, 78, 0.1)', border: 'rgba(45, 138, 78, 0.28)', color: '#2d8a4e' },
+    urgent: { bg: 'rgba(211, 47, 47, 0.08)', border: 'rgba(211, 47, 47, 0.28)', color: '#d32f2f' },
+  };
+  const previewTone = previewToneMap[form.style] || previewToneMap.info;
+
   return (
     <section>
-      <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '6px' }}>Site Notice</h2>
-      <p style={{ color: 'var(--text-secondary)', marginBottom: '24px' }}>
-        Show an optional notice below the public navigation bar. Only administrators can edit it.
-      </p>
-      <form onSubmit={handleSave} style={{ maxWidth: '720px', display: 'grid', gap: '16px' }}>
-        <label><span className="form-label">Title (optional)</span><input className="form-control" value={form.title} onChange={(e) => updateField('title', e.target.value)} maxLength={255} /></label>
-        <label>
-          <span className="form-label">Message (rich text or HTML)</span>
-          <div className="site-notice-editor-toolbar" aria-label="Message formatting">
+      {toast && <Toast message={toast.message} type={toast.type} />}
+
+      <div className="admin-section-header" style={{ marginBottom: '20px' }}>
+        <div>
+          <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '4px' }}>Site Notice</h2>
+          <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: 0 }}>
+            Show an optional announcement banner below the public navigation bar.
+          </p>
+        </div>
+        <span className={`status-badge ${form.is_active ? 'published' : 'draft'}`}>
+          {form.is_active ? 'Active' : 'Inactive'}
+        </span>
+      </div>
+
+      <form onSubmit={handleSave} className="admin-form" style={{ maxWidth: '820px' }}>
+        <div className="form-group">
+          <label>Title (optional)</label>
+          <input
+            className="form-control"
+            value={form.title}
+            onChange={(e) => updateField('title', e.target.value)}
+            maxLength={255}
+            placeholder="e.g. Scheduled Maintenance or New Release"
+          />
+        </div>
+
+        <div className="form-group">
+          <label>Message (rich text or HTML) *</label>
+          <div className="site-notice-editor-toolbar" aria-label="Message formatting" style={{ marginBottom: '8px' }}>
             <button type="button" onClick={() => formatMessage('strong')}><strong>B</strong></button>
             <button type="button" onClick={() => formatMessage('em')}><em>I</em></button>
             <button type="button" onClick={() => formatMessage('u')}><u>U</u></button>
             <button type="button" onClick={() => formatMessage('a', ' href="https://"')}>Link</button>
             <button type="button" onClick={() => formatMessage('ul')}>&bull; List</button>
           </div>
-          <textarea ref={messageRef} className="form-control" value={form.message} onChange={(e) => updateField('message', e.target.value)} maxLength={2000} rows={6} required />
-          <small style={{ color: 'var(--text-secondary)' }}>Allowed formatting: bold, italic, underline, links, paragraphs, and lists. Unsafe HTML is removed when saved.</small>
-        </label>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
-          <label><span className="form-label">Style</span><select className="form-control" value={form.style} onChange={(e) => updateField('style', e.target.value)}><option value="info">Informational</option><option value="warning">Warning</option><option value="success">Success</option><option value="urgent">Urgent</option></select></label>
-          <label><span className="form-label">Starts (optional)</span><input className="form-control" type="datetime-local" value={form.starts_at} onChange={(e) => updateField('starts_at', e.target.value)} /></label>
-          <label><span className="form-label">Ends (optional)</span><input className="form-control" type="datetime-local" value={form.ends_at} onChange={(e) => updateField('ends_at', e.target.value)} /></label>
+          <textarea
+            ref={messageRef}
+            className="form-control"
+            value={form.message}
+            onChange={(e) => updateField('message', e.target.value)}
+            maxLength={2000}
+            rows={5}
+            required
+            placeholder="Write the announcement message..."
+          />
+          <small style={{ color: 'var(--text-muted)', display: 'block', marginTop: '6px' }}>
+            Allowed formatting: bold, italic, underline, links, paragraphs, and lists. Unsafe HTML is removed when saved.
+          </small>
         </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><input type="checkbox" checked={form.is_active} onChange={(e) => updateField('is_active', e.target.checked)} /> Show notice when active and within schedule</label>
-        <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><input type="checkbox" checked={form.dismissible} onChange={(e) => updateField('dismissible', e.target.checked)} /> Allow visitors to dismiss the notice</label>
-        <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save Notice'}</button>
+
+        <div className="form-row">
+          <div className="form-group">
+            <label>Banner Style</label>
+            <select className="form-control" value={form.style} onChange={(e) => updateField('style', e.target.value)}>
+              <option value="info">Informational</option>
+              <option value="warning">Warning</option>
+              <option value="success">Success</option>
+              <option value="urgent">Urgent</option>
+            </select>
+          </div>
+          <div className="form-group">
+            <label>Starts (optional)</label>
+            <input className="form-control" type="datetime-local" value={form.starts_at} onChange={(e) => updateField('starts_at', e.target.value)} />
+          </div>
+          <div className="form-group">
+            <label>Ends (optional)</label>
+            <input className="form-control" type="datetime-local" value={form.ends_at} onChange={(e) => updateField('ends_at', e.target.value)} />
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px', padding: '14px 16px', background: 'var(--bg-primary)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: 0, cursor: 'pointer', fontSize: '14px' }}>
+            <input type="checkbox" checked={form.is_active} onChange={(e) => updateField('is_active', e.target.checked)} />
+            <span>Show notice when active and within schedule</span>
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: 0, cursor: 'pointer', fontSize: '14px' }}>
+            <input type="checkbox" checked={form.dismissible} onChange={(e) => updateField('dismissible', e.target.checked)} />
+            <span>Allow visitors to dismiss the notice</span>
+          </label>
+        </div>
+
+        {form.message.trim() && (
+          <div style={{ marginBottom: '20px' }}>
+            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>
+              Banner Preview
+            </div>
+            <div style={{
+              padding: '12px 16px',
+              borderRadius: 'var(--radius-sm)',
+              background: previewTone.bg,
+              border: `1px solid ${previewTone.border}`,
+              fontSize: '13.5px',
+              color: 'var(--text-primary)',
+            }}>
+              {form.title.trim() && (
+                <strong style={{ color: previewTone.color, marginRight: '8px' }}>{form.title.trim()}:</strong>
+              )}
+              <span>{form.message.replace(/<[^>]+>/g, ' ').trim()}</span>
+            </div>
+          </div>
+        )}
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <button className="btn btn-primary" type="submit" disabled={saving}>
+            {saving ? 'Saving...' : 'Save Notice'}
+          </button>
+        </div>
       </form>
     </section>
   );
@@ -1708,16 +1766,27 @@ function TeamManagerTab() {
     <div>
       {toast && <Toast message={toast.message} type={toast.type} />}
 
-      <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '6px' }}>Team Manager</h2>
-      <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '24px' }}>
-        Add team members and roles shown on the Team page.
-      </p>
+      <div className="admin-section-header" style={{ marginBottom: '20px' }}>
+        <div>
+          <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '4px' }}>Team Manager</h2>
+          <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: 0 }}>
+            Add team members and roles shown on the public Team page.
+          </p>
+        </div>
+        <span className="status-badge published">
+          {members.length} {members.length === 1 ? 'member' : 'members'}
+        </span>
+      </div>
 
-      <div className="admin-form" style={{ marginBottom: '20px' }}>
+      <div className="admin-form" style={{ marginBottom: '24px' }}>
+        <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '0 0 16px 0' }}>
+          {editingId ? `Edit Team Member` : 'Add New Team Member'}
+        </h3>
+
         <div className="form-row">
           <div className="form-group">
             <label>Name *</label>
-            <input className="form-control" value={form.name} onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))} />
+            <input className="form-control" value={form.name} onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))} placeholder="Full name" />
           </div>
           <div className="form-group">
             <label>Role *</label>
@@ -1738,37 +1807,45 @@ function TeamManagerTab() {
 
         <div className="form-group">
           <label>Bio</label>
-          <textarea className="form-control" value={form.bio} onChange={(e) => setForm((prev) => ({ ...prev, bio: e.target.value }))} placeholder="Short bio (optional)" />
+          <textarea className="form-control" rows={3} value={form.bio} onChange={(e) => setForm((prev) => ({ ...prev, bio: e.target.value }))} placeholder="Short bio (optional)" />
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
-          <input
-            id="team-is-active"
-            type="checkbox"
-            checked={form.is_active}
-            onChange={(e) => setForm((prev) => ({ ...prev, is_active: e.target.checked }))}
-          />
-          <label htmlFor="team-is-active" style={{ margin: 0 }}>Show on Team page</label>
-        </div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', paddingTop: '4px' }}>
+          <label htmlFor="team-is-active" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, cursor: 'pointer', fontSize: '14px' }}>
+            <input
+              id="team-is-active"
+              type="checkbox"
+              checked={form.is_active}
+              onChange={(e) => setForm((prev) => ({ ...prev, is_active: e.target.checked }))}
+            />
+            <span>Show on Team page</span>
+          </label>
 
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <button className="btn btn-primary" onClick={handleSubmit}>
-            {editingId ? 'Update Team Member' : 'Add Team Member'}
-          </button>
-          {editingId && (
-            <button className="btn btn-secondary" onClick={resetForm}>
-              Cancel Edit
+          <div style={{ display: 'flex', gap: '10px' }}>
+            {editingId && (
+              <button type="button" className="btn btn-secondary" onClick={resetForm}>
+                Cancel Edit
+              </button>
+            )}
+            <button type="button" className="btn btn-primary" onClick={handleSubmit}>
+              {editingId ? 'Update Team Member' : 'Add Team Member'}
             </button>
-          )}
+          </div>
         </div>
       </div>
 
-      {loading ? <LoadingSpinner /> : (
+      {loading ? <LoadingSpinner /> : members.length === 0 ? (
+        <div className="empty-state">
+          <div className="empty-state-icon">Team</div>
+          <h3>No team members yet</h3>
+          <p>Use the form above to add your first team member.</p>
+        </div>
+      ) : (
         <div style={{ overflowX: 'auto' }}>
           <table className="data-table">
             <thead>
               <tr>
-                <th>Name</th>
+                <th>Member</th>
                 <th>Role</th>
                 <th>Order</th>
                 <th>Status</th>
@@ -1776,23 +1853,66 @@ function TeamManagerTab() {
               </tr>
             </thead>
             <tbody>
-              {members.map((member) => (
-                <tr key={member.id}>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{member.name}</div>
-                    {member.bio && <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{member.bio}</div>}
-                  </td>
-                  <td>{member.role}</td>
-                  <td>{member.sort_order ?? 0}</td>
-                  <td>{member.is_active ? 'Active' : 'Hidden'}</td>
-                  <td>
-                    <div className="actions">
-                      <button className="btn btn-secondary btn-sm" onClick={() => startEdit(member)}>Edit</button>
-                      <button className="btn btn-danger btn-sm" onClick={() => removeMember(member)}>Delete</button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              {members.map((member) => {
+                const initials = (member.name || '?')
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((p) => p[0])
+                  .join('')
+                  .toUpperCase();
+                return (
+                  <tr key={member.id}>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        {member.image_url ? (
+                          <SafeImage
+                            src={member.image_url}
+                            alt={member.name}
+                            style={{ width: '38px', height: '38px', borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--border-color)', flexShrink: 0 }}
+                          />
+                        ) : (
+                          <div style={{
+                            width: '38px',
+                            height: '38px',
+                            borderRadius: '50%',
+                            background: 'var(--accent-subtle)',
+                            color: 'var(--accent-primary)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 700,
+                            fontSize: '13px',
+                            flexShrink: 0,
+                          }}>
+                            {initials}
+                          </div>
+                        )}
+                        <div>
+                          <div style={{ fontWeight: 600 }}>{member.name}</div>
+                          {member.bio && (
+                            <div style={{ fontSize: '12px', color: 'var(--text-muted)', maxWidth: '340px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {member.bio}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+                    <td>{member.role}</td>
+                    <td>{member.sort_order ?? 0}</td>
+                    <td>
+                      <span className={`status-badge ${member.is_active ? 'published' : 'draft'}`}>
+                        {member.is_active ? 'Active' : 'Hidden'}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="actions">
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => startEdit(member)}>Edit</button>
+                        <button type="button" className="btn btn-danger btn-sm" onClick={() => removeMember(member)}>Delete</button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -1814,6 +1934,20 @@ function SpeciesFormModal({ formData, setFormData, pendingImages, setPendingImag
       taxonomy: { ...prev.taxonomy, [field]: value },
     }));
   };
+
+  // Handle Escape key & lock body scroll so modal stays centered on mobile/desktop
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [onClose]);
 
   // Handle coordinates JSON
   const [enriching, setEnriching] = useState(false);
@@ -1877,477 +2011,571 @@ function SpeciesFormModal({ formData, setFormData, pendingImages, setPendingImag
     return () => clearTimeout(timer);
   }, [formData.scientific_name, editingId]);
 
-  return (
+  const handleEnrich = async () => {
+    if (!window.confirm('Fetch external data for this species and populate missing fields?')) return;
+    try {
+      setEnriching(true);
+      await speciesAPI.enrich(editingId);
+      const res = await speciesAPI.getPreview(editingId);
+      const s = res.data || {};
+      setFormData((prev) => {
+        const newTaxonomy = { ...prev.taxonomy };
+        if (s.taxonomy) {
+          ['kingdom', 'phylum', 'class', 'order', 'family', 'genus'].forEach(level => {
+            if (s.taxonomy[level]) newTaxonomy[level] = s.taxonomy[level];
+          });
+        }
+        return {
+          ...prev,
+          description: s.description || prev.description,
+          habitat: s.habitat || prev.habitat,
+          location_coordinates: (s.location_coordinates && s.location_coordinates.length > 0) ? s.location_coordinates : prev.location_coordinates,
+          conservation_status: s.conservation_status || prev.conservation_status,
+          taxonomy: newTaxonomy,
+          external_links: Object.keys(s.external_links || {}).length > 0 ? s.external_links : prev.external_links,
+          references: s.references || prev.references,
+        };
+      });
+      if (s.location_coordinates && s.location_coordinates.length > 0) {
+        setCoordsText(JSON.stringify(s.location_coordinates, null, 2));
+      }
+
+      const images = s.images || [];
+      const primary = images.find((img) => img.is_primary) || images[0];
+      const additional = images.filter((img) => !img.is_primary);
+      setFormData((prev) => ({
+        ...prev,
+        featured_image_url: primary?.image_url || prev.featured_image_url,
+        featured_image_credit: primary?.image_credit || prev.featured_image_credit,
+        featured_image_sex: primary?.sex || prev.featured_image_sex,
+        additional_image_urls: additional.length ? additional.map((i) => i.image_url).join('\n') : prev.additional_image_urls,
+        additional_image_credits: additional.length ? additional.map((i) => i.image_credit || '').join('\n') : prev.additional_image_credits,
+        additional_image_sexes: additional.length ? additional.map((i) => i.sex || '').join('\n') : prev.additional_image_sexes,
+      }));
+
+      try { window.dispatchEvent(new CustomEvent('ffdb:show-toast', { detail: { message: 'Enrichment applied', type: 'success' } })); } catch (e) {}
+    } catch (err) {
+      console.error('Enrich modal error', err);
+      try { window.dispatchEvent(new CustomEvent('ffdb:show-toast', { detail: { message: err.message || 'Enrichment failed', type: 'error' } })); } catch (e) { alert(err.message || 'Enrichment failed'); }
+    } finally {
+      setEnriching(false);
+    }
+  };
+
+  const modalContent = (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={editingId ? 'Edit Species' : 'New Species'}
       style={{
-        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)',
+        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)',
+        backdropFilter: 'blur(3px)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        zIndex: 2000, padding: '20px',
+        zIndex: 99999, padding: '12px',
       }}
     >
       <div
         className="admin-form"
+        onClick={(e) => e.stopPropagation()}
         style={{
-          maxHeight: '90vh', overflowY: 'auto', width: '100%', maxWidth: '900px',
-          animation: 'fadeInUp 0.25s ease',
+          maxHeight: '92dvh',
+          width: '100%',
+          maxWidth: '880px',
+          display: 'flex',
+          flexDirection: 'column',
+          padding: 0,
+          overflow: 'hidden',
+          borderRadius: '14px',
+          boxShadow: '0 24px 64px rgba(0,0,0,0.3)',
+          animation: 'fadeInUp 0.2s ease',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-          <h2 style={{ fontSize: '22px', fontWeight: 700 }}>
-            {editingId ? 'Edit Species' : 'New Species'}
-          </h2>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: '22px', cursor: 'pointer', color: 'var(--text-muted)' }}>
-            X
-          </button>
-        </div>
-
-        {/* Core fields */}
-        <div className="form-group">
-          <label htmlFor="form-scientific-name">Scientific Name *</label>
-          <input
-            id="form-scientific-name"
-            className="form-control"
-            value={formData.scientific_name}
-            onChange={(e) => updateField('scientific_name', e.target.value)}
-            placeholder="e.g. Panthera tigris"
-            style={{ fontStyle: 'italic', borderColor: nameExists ? '#dc3545' : undefined }}
-          />
-          {checkingName && <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>Checking availability...</div>}
-          {nameExists && !checkingName && (
-            <div style={{ fontSize: '12px', color: '#dc3545', marginTop: '4px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-                <line x1="12" y1="9" x2="12" y2="13" />
-                <line x1="12" y1="17" x2="12.01" y2="17" />
-              </svg>
-              This scientific name already exists in the database.
-            </div>
-          )}
-        </div>
-
-        <div className="form-row">
-          <div className="form-group">
-            <label htmlFor="form-english-name">English Name</label>
-            <input
-              id="form-english-name"
-              className="form-control"
-              value={formData.english_name}
-              onChange={(e) => updateField('english_name', e.target.value)}
-              placeholder="e.g. Bengal Tiger"
-            />
-          </div>
-          <div className="form-group">
-            <label htmlFor="form-bengali-name">Bengali Name (বাংলা)</label>
-            <input
-              id="form-bengali-name"
-              className="form-control"
-              value={formData.bengali_name}
-              onChange={(e) => updateField('bengali_name', e.target.value)}
-              placeholder="e.g. বাঘ"
-            />
-          </div>
-        </div>
-
-        <div className="form-row">
-          <div className="form-group">
-            <label htmlFor="form-category">Category *</label>
-            <select
-              id="form-category"
-              className="form-control"
-              value={formData.category}
-              onChange={(e) => updateField('category', e.target.value)}
-            >
-              <option value="flora">Flora (Plant)</option>
-              <option value="fauna">Fauna (Animal)</option>
-            </select>
-          </div>
-          <div className="form-group">
-            <label htmlFor="form-origin">Origin</label>
-            <select
-              id="form-origin"
-              className="form-control"
-              value={formData.origin || 'native'}
-              onChange={(e) => updateField('origin', e.target.value)}
-            >
-              <option value="native">Native to Bangladesh</option>
-              <option value="exotic">Exotic (Non-native)</option>
-            </select>
-          </div>
-        </div>
-        <div className="form-group">
-          <label htmlFor="form-residency">Residency Status</label>
-          <select
-            id="form-residency"
-            className="form-control"
-            value={formData.residency_status}
-            onChange={(e) => updateField('residency_status', e.target.value)}
-          >
-            <option value="resident">Resident</option>
-            <option value="migratory">Migratory</option>
-            <option value="summer_visitor">Summer Visitor</option>
-            <option value="vagrant">Vagrant</option>
-          </select>
-        </div>
-        <div className="form-row">
-          <div className="form-group">
-            <label htmlFor="form-conservation">Global Conservation Status</label>
-            <select
-              id="form-conservation"
-              className="form-control"
-              value={formData.conservation_status}
-              onChange={(e) => updateField('conservation_status', e.target.value)}
-            >
-              <option value="">Not Assessed</option>
-              <option value="NE">NE — Not Evaluated</option>
-              <option value="DD">DD — Data Deficient</option>
-              <option value="LC">LC — Least Concern</option>
-              <option value="NT">NT — Near Threatened</option>
-              <option value="VU">VU — Vulnerable</option>
-              <option value="EN">EN — Endangered</option>
-              <option value="CR">CR — Critically Endangered</option>
-              <option value="RE">RE — Regionally Extinct</option>
-              <option value="EW">EW — Extinct in the Wild</option>
-              <option value="EX">EX — Extinct</option>
-            </select>
-          </div>
-          <div className="form-group">
-            <label htmlFor="form-global-status-year">Global assessment year</label>
-            <input id="form-global-status-year" className="form-control" type="number" min="1000" max="2100" value={formData.conservation_status_year} onChange={(e) => updateField('conservation_status_year', e.target.value)} placeholder="e.g. 2022" />
-          </div>
-        </div>
-        <div className="form-row">
-          <div className="form-group">
-            <label htmlFor="form-bd-conservation">Bangladesh Conservation Status</label>
-            <select id="form-bd-conservation" className="form-control" value={formData.bd_conservation_status} onChange={(e) => updateField('bd_conservation_status', e.target.value)}>
-              <option value="">Not assessed</option>
-              <option value="NE">NE — Not Evaluated</option>
-              <option value="DD">DD — Data Deficient</option>
-              <option value="LC">LC — Least Concern</option>
-              <option value="NT">NT — Near Threatened</option>
-              <option value="VU">VU — Vulnerable</option>
-              <option value="EN">EN — Endangered</option>
-              <option value="CR">CR — Critically Endangered</option>
-              <option value="RE">RE — Regionally Extinct</option>
-              <option value="EW">EW — Extinct in the Wild</option>
-              <option value="EX">EX — Extinct</option>
-            </select>
-          </div>
-          <div className="form-group">
-            <label htmlFor="form-bd-status-year">Bangladesh Assessment Year</label>
-            <input id="form-bd-status-year" className="form-control" type="number" min="1000" max="2100" value={formData.bd_conservation_status_year} onChange={(e) => updateField('bd_conservation_status_year', e.target.value)} placeholder="e.g. 2015" />
-          </div>
-        </div>
-
-        <div className="form-group">
-          <label htmlFor="form-description">Description</label>
-          <textarea
-            id="form-description"
-            className="form-control"
-            value={formData.description}
-            onChange={(e) => updateField('description', e.target.value)}
-            placeholder="A brief description of the species..."
-          />
-        </div>
-
-        <div className="form-group">
-          <label htmlFor="form-habitat">Habitat</label>
-          <input
-            id="form-habitat"
-            className="form-control"
-            value={formData.habitat}
-            onChange={(e) => updateField('habitat', e.target.value)}
-            placeholder="e.g. Mangrove forests, Sundarbans"
-          />
-        </div>
-
-        <div className="form-group">
-          <label htmlFor="form-references">References (HTML/Text)</label>
-          <textarea
-            id="form-references"
-            className="form-control"
-            value={formData.references}
-            onChange={(e) => updateField('references', e.target.value)}
-            placeholder="Source links, research papers, etc."
-            rows={4}
-          />
-        </div>
-
-        <div className="form-group" style={{ border: '1px solid var(--border-color)', padding: '16px', borderRadius: 'var(--radius)', background: 'var(--bg-secondary)' }}>
-          <h3 style={{ fontSize: '14px', marginBottom: '12px', borderBottom: '1px solid var(--border-color)', paddingBottom: '8px' }}>External Links</h3>
-          <div className="form-row" style={{ marginBottom: '12px' }}>
-            <div style={{ flex: 1 }}>
-              <label>Wikipedia URL</label>
-              <input type="url" className="form-control" value={formData.external_links?.wikipedia || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, wikipedia: e.target.value })} placeholder="https://wikipedia.org/wiki/..." />
-            </div>
-            <div style={{ flex: 1 }}>
-              <label>iNaturalist URL</label>
-              <input type="url" className="form-control" value={formData.external_links?.inaturalist || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, inaturalist: e.target.value })} placeholder="https://inaturalist.org/taxa/..." />
-            </div>
-          </div>
-          <div className="form-row">
-            <div style={{ flex: 1 }}>
-              <label>IUCN Redlist URL</label>
-              <input type="url" className="form-control" value={formData.external_links?.iucn || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, iucn: e.target.value })} placeholder="https://iucnredlist.org/species/..." />
-            </div>
-            <div style={{ flex: 1 }}>
-              <label>GBIF URL</label>
-              <input type="url" className="form-control" value={formData.external_links?.gbif || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, gbif: e.target.value })} placeholder="https://gbif.org/species/..." />
-            </div>
-            <div style={{ flex: 1 }}>
-              <label>EOL URL</label>
-              <input type="url" className="form-control" value={formData.external_links?.eol || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, eol: e.target.value })} placeholder="https://eol.org/pages/..." />
-            </div>
-          </div>
-          <div className="form-row" style={{ marginTop: '12px' }}>
-            <div style={{ flex: 1 }}>
-              <label>POWO URL</label>
-              <input type="url" className="form-control" value={formData.external_links?.powo || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, powo: e.target.value })} placeholder="https://powo.science.kew.org/taxon/..." />
-            </div>
-            <div style={{ flex: 1 }}>
-              <label>WFO URL</label>
-              <input type="url" className="form-control" value={formData.external_links?.wfo || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, wfo: e.target.value })} placeholder="https://www.worldfloraonline.org/taxon/..." />
-            </div>
-          </div>
-          <div className="form-row" style={{ marginTop: '12px' }}>
-            <div style={{ flex: 1 }}>
-              <label>Barcode of Life (BOLD) URL</label>
-              <input type="url" className="form-control" value={formData.external_links?.bold || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, bold: e.target.value })} placeholder="https://boldsystems.org/index.php/TaxBrowser_TaxonPage?taxid=..." />
-            </div>
-          </div>
-        </div>
-
-        <div className="form-group">
-          <label htmlFor="form-featured-image">Featured Image URL</label>
-          <input
-            id="form-featured-image"
-            className="form-control"
-            value={formData.featured_image_url || ''}
-            onChange={(e) => updateField('featured_image_url', e.target.value)}
-            placeholder="https://example.com/featured-image.jpg"
-          />
-          <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
-            You can use a URL or upload a file below.
-          </small>
-        </div>
-
-        <div className="form-group">
-          <label htmlFor="form-featured-image-credit">Featured Image Credit</label>
-          <input
-            id="form-featured-image-credit"
-            className="form-control"
-            value={formData.featured_image_credit || ''}
-            onChange={(e) => updateField('featured_image_credit', e.target.value)}
-            placeholder="e.g. © John Doe, Photo by Jane Smith"
-          />
-          <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
-            Shown on the public species page under the main image.
-          </small>
-        </div>
-
-        <div className="form-group">
-          <label htmlFor="form-additional-images">Additional Image URLs (one per line)</label>
-          <textarea
-            id="form-additional-images"
-            className="form-control"
-            value={formData.additional_image_urls || ''}
-            onChange={(e) => updateField('additional_image_urls', e.target.value)}
-            placeholder="https://example.com/image-2.jpg&#10;https://example.com/image-3.jpg"
-          />
-          <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
-            One URL per line. These become optional gallery images.
-          </small>
-        </div>
-
-        <div className="form-group">
-          <label htmlFor="form-additional-image-credits">Additional Image Credits (one per line)</label>
-          <textarea
-            id="form-additional-image-credits"
-            className="form-control"
-            value={formData.additional_image_credits || ''}
-            onChange={(e) => updateField('additional_image_credits', e.target.value)}
-            placeholder="© Photographer Name&#10;Image via GBIF"
-          />
-          <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
-            Match each line to the corresponding additional image URL above. Leave a line blank if there is no credit.
-          </small>
-        </div>
-
-        <div className="form-row">
-          <div className="form-group" style={{ marginTop: '12px' }}>
-            <label>Featured Image File</label>
-            <input type="file" className="form-control" accept="image/*" onChange={handleFeaturedFileChange} />
-            <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
-              {pendingImages.featured
-                ? `Selected: ${pendingImages.featured.name}`
-                : 'Optional. Uploaded after you save this species.'}
-            </small>
-          </div>
-
-          <div className="form-group" style={{ marginTop: '12px' }}>
-            <label>Additional Image Files</label>
-            <input type="file" className="form-control" accept="image/*" multiple onChange={handleAdditionalFilesChange} />
-            <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
-              {pendingImages.additional.length > 0
-                ? `${pendingImages.additional.length} file(s) selected`
-                : 'Optional gallery images. You can select multiple files.'}
-            </small>
-          </div>
-        </div>
-
-        {/* Taxonomy section */}
+        {/* Sticky Modal Header */}
         <div style={{
-          borderTop: '1px solid var(--border-color)',
-          paddingTop: '20px',
-          marginTop: '8px',
-          marginBottom: '20px',
+          padding: '16px 22px',
+          borderBottom: '1px solid var(--border-color)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '12px',
+          background: 'var(--bg-card)',
+          flexShrink: 0,
         }}>
-          <label style={{
-            display: 'block', fontWeight: 700, fontSize: '14px',
-            marginBottom: '16px', color: 'var(--text-primary)',
-          }}>
-            Taxonomy
-          </label>
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="form-kingdom">Kingdom</label>
-              <input id="form-kingdom" className="form-control" value={formData.taxonomy.kingdom} onChange={(e) => updateTaxonomy('kingdom', e.target.value)} placeholder="e.g. Animalia" />
-            </div>
-            <div className="form-group">
-              <label htmlFor="form-phylum">Phylum</label>
-              <input id="form-phylum" className="form-control" value={formData.taxonomy.phylum} onChange={(e) => updateTaxonomy('phylum', e.target.value)} placeholder="e.g. Chordata" />
-            </div>
+          <div style={{ minWidth: 0 }}>
+            <h2 style={{ fontSize: '19px', fontWeight: 700, margin: 0 }}>
+              {editingId ? 'Edit Species' : 'New Species'}
+            </h2>
+            {formData.scientific_name && (
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {formData.scientific_name}{formData.english_name ? ` — ${formData.english_name}` : ''}
+              </div>
+            )}
           </div>
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="form-class">Class</label>
-              <input id="form-class" className="form-control" value={formData.taxonomy.class} onChange={(e) => updateTaxonomy('class', e.target.value)} placeholder="e.g. Mammalia" />
-            </div>
-            <div className="form-group">
-              <label htmlFor="form-order">Order</label>
-              <input id="form-order" className="form-control" value={formData.taxonomy.order} onChange={(e) => updateTaxonomy('order', e.target.value)} placeholder="e.g. Carnivora" />
-            </div>
-          </div>
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="form-family">Family</label>
-              <input id="form-family" className="form-control" value={formData.taxonomy.family} onChange={(e) => updateTaxonomy('family', e.target.value)} placeholder="e.g. Felidae" />
-            </div>
-            <div className="form-group">
-              <label htmlFor="form-genus">Genus</label>
-              <input id="form-genus" className="form-control" value={formData.taxonomy.genus} onChange={(e) => updateTaxonomy('genus', e.target.value)} placeholder="e.g. Panthera" />
-            </div>
-          </div>
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="form-taxonomic-authority">Taxonomic authority</label>
-              <input id="form-taxonomic-authority" className="form-control" value={formData.taxonomy.taxonomic_authority} onChange={(e) => updateTaxonomy('taxonomic_authority', e.target.value)} placeholder="e.g. Hodgson" />
-            </div>
-            <div className="form-group">
-              <label htmlFor="form-authority-year">Authority year</label>
-              <input id="form-authority-year" className="form-control" type="number" min="1000" max="2100" value={formData.taxonomy.authority_year} onChange={(e) => updateTaxonomy('authority_year', e.target.value)} placeholder="e.g. 1845" />
-            </div>
-          </div>
-        </div>
-
-        {/* Location coordinates (JSON) */}
-        <div className="form-group">
-          <label htmlFor="form-coords">Location Coordinates (JSON)</label>
-          <textarea
-            id="form-coords"
-            className="form-control"
-            value={coordsText}
-            onChange={(e) => updateCoords(e.target.value)}
-            placeholder={`[{"lat": 21.9497, "lng": 89.1833, "label": "Sundarbans"}]`}
-            style={{ fontFamily: 'monospace', fontSize: '12px', minHeight: '80px' }}
-          />
-          <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
-            Array of {'{lat, lng, label}'} objects for Leaflet map markers.
-          </small>
-        </div>
-
-        {/* Status */}
-        <div className="form-group">
-          <label htmlFor="form-status">Status</label>
-          <select
-            id="form-status"
-            className="form-control"
-            value={formData.status}
-            onChange={(e) => updateField('status', e.target.value)}
-          >
-            <option value="draft">Draft</option>
-            <option value="pending_review">Pending Review</option>
-            <option value="published">Published</option>
-          </select>
-        </div>
-
-        <small style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', marginTop: '-4px' }}>
-          Tip: only Published species appear on the public site.
-        </small>
-
-        {/* Action buttons */}
-        <div style={{ display: 'flex', gap: '12px', marginTop: '24px', justifyContent: 'flex-end' }}>
-          <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          {editingId && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            {editingId && (
+              <button
+                type="button"
+                className="btn btn-info btn-sm"
+                onClick={handleEnrich}
+                disabled={enriching}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+                </svg>
+                {enriching ? 'Enriching…' : 'Auto-Enrich'}
+              </button>
+            )}
             <button
-              className="btn btn-info"
-              onClick={async () => {
-                if (!window.confirm('Fetch external data for this species and populate missing fields?')) return;
-                try {
-                  setEnriching(true);
-                  await speciesAPI.enrich(editingId);
-                  const res = await speciesAPI.getPreview(editingId);
-                  const s = res.data || {};
-                  setFormData((prev) => {
-                    const newTaxonomy = { ...prev.taxonomy };
-                    if (s.taxonomy) {
-                      ['kingdom', 'phylum', 'class', 'order', 'family', 'genus'].forEach(level => {
-                        if (s.taxonomy[level]) newTaxonomy[level] = s.taxonomy[level];
-                      });
-                    }
-                    return {
-                      ...prev,
-                      description: s.description || prev.description,
-                      habitat: s.habitat || prev.habitat,
-                      location_coordinates: (s.location_coordinates && s.location_coordinates.length > 0) ? s.location_coordinates : prev.location_coordinates,
-                      conservation_status: s.conservation_status || prev.conservation_status,
-                      taxonomy: newTaxonomy,
-                      external_links: Object.keys(s.external_links || {}).length > 0 ? s.external_links : prev.external_links,
-                      references: s.references || prev.references,
-                    };
-                  });
-
-                  const images = s.images || [];
-                  const primary = images.find((img) => img.is_primary) || images[0];
-                  const additional = images.filter((img) => !img.is_primary);
-                  setFormData((prev) => ({
-                    ...prev,
-                    featured_image_url: primary?.image_url || prev.featured_image_url,
-                    featured_image_credit: primary?.image_credit || prev.featured_image_credit,
-                    additional_image_urls: additional.length ? additional.map((i) => i.image_url).join('\n') : prev.additional_image_urls,
-                    additional_image_credits: additional.length ? additional.map((i) => i.image_credit || '').join('\n') : prev.additional_image_credits,
-                  }));
-
-                  try { window.dispatchEvent(new CustomEvent('ffdb:show-toast', { detail: { message: 'Enrichment applied', type: 'success' } })); } catch (e) {}
-                } catch (err) {
-                  console.error('Enrich modal error', err);
-                  try { window.dispatchEvent(new CustomEvent('ffdb:show-toast', { detail: { message: err.message || 'Enrichment failed', type: 'error' } })); } catch (e) { alert(err.message || 'Enrichment failed'); }
-                } finally {
-                  setEnriching(false);
-                }
+              type="button"
+              onClick={onClose}
+              aria-label="Close modal"
+              style={{
+                background: 'var(--bg-secondary)',
+                border: '1px solid var(--border-color)',
+                borderRadius: '8px',
+                width: '34px',
+                height: '34px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                color: 'var(--text-secondary)',
               }}
-              disabled={enriching}
-              style={{ marginRight: '8px' }}
             >
-              {enriching ? 'Enriching…' : 'Enrich'}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
             </button>
-          )}
-          <button className="btn btn-primary" id="btn-save-species" onClick={onSave}>
+          </div>
+        </div>
+
+        {/* Scrollable Single-Page Modal Body */}
+        <div style={{ padding: '20px 22px', overflowY: 'auto', flex: 1, overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' }}>
+          <div className="form-group">
+            <label htmlFor="form-scientific-name">Scientific Name *</label>
+            <input
+              id="form-scientific-name"
+              className="form-control"
+              value={formData.scientific_name}
+              onChange={(e) => updateField('scientific_name', e.target.value)}
+              placeholder="e.g. Panthera tigris"
+              style={{ fontStyle: 'italic', borderColor: nameExists ? '#dc3545' : undefined }}
+            />
+            {checkingName && <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>Checking availability...</div>}
+            {nameExists && !checkingName && (
+              <div style={{ fontSize: '12px', color: '#dc3545', marginTop: '4px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+                  <line x1="12" y1="9" x2="12" y2="13" />
+                  <line x1="12" y1="17" x2="12.01" y2="17" />
+                </svg>
+                This scientific name already exists in the database.
+              </div>
+            )}
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="form-english-name">English Name</label>
+              <input
+                id="form-english-name"
+                className="form-control"
+                value={formData.english_name}
+                onChange={(e) => updateField('english_name', e.target.value)}
+                placeholder="e.g. Bengal Tiger"
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="form-bengali-name">Bangla Name (বাংলা)</label>
+              <input
+                id="form-bengali-name"
+                className="form-control"
+                value={formData.bengali_name}
+                onChange={(e) => updateField('bengali_name', e.target.value)}
+                placeholder="e.g. বাঘ"
+              />
+            </div>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="form-category">Category *</label>
+              <select
+                id="form-category"
+                className="form-control"
+                value={formData.category}
+                onChange={(e) => updateField('category', e.target.value)}
+              >
+                <option value="flora">Flora</option>
+                <option value="fauna">Fauna</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label htmlFor="form-origin">Origin</label>
+              <select
+                id="form-origin"
+                className="form-control"
+                value={formData.origin || 'native'}
+                onChange={(e) => updateField('origin', e.target.value)}
+              >
+                <option value="native">Native to Bangladesh</option>
+                <option value="exotic">Exotic (Non-native)</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label htmlFor="form-residency">Residency Status</label>
+              <select
+                id="form-residency"
+                className="form-control"
+                value={formData.residency_status}
+                onChange={(e) => updateField('residency_status', e.target.value)}
+              >
+                <option value="resident">Resident</option>
+                <option value="migratory">Migratory</option>
+                <option value="summer_visitor">Summer Visitor</option>
+                <option value="vagrant">Vagrant</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="form-conservation">Global Conservation Status</label>
+              <select
+                id="form-conservation"
+                className="form-control"
+                value={formData.conservation_status}
+                onChange={(e) => updateField('conservation_status', e.target.value)}
+              >
+                <option value="">Not Assessed</option>
+                <option value="NE">NE — Not Evaluated</option>
+                <option value="DD">DD — Data Deficient</option>
+                <option value="LC">LC — Least Concern</option>
+                <option value="NT">NT — Near Threatened</option>
+                <option value="VU">VU — Vulnerable</option>
+                <option value="EN">EN — Endangered</option>
+                <option value="CR">CR — Critically Endangered</option>
+                <option value="RE">RE — Regionally Extinct</option>
+                <option value="EW">EW — Extinct in the Wild</option>
+                <option value="EX">EX — Extinct</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label htmlFor="form-global-status-year">Global Assessment Year</label>
+              <input id="form-global-status-year" className="form-control" type="number" min="1000" max="2100" value={formData.conservation_status_year} onChange={(e) => updateField('conservation_status_year', e.target.value)} placeholder="e.g. 2022" />
+            </div>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="form-bd-conservation">Bangladesh Conservation Status</label>
+              <select id="form-bd-conservation" className="form-control" value={formData.bd_conservation_status} onChange={(e) => updateField('bd_conservation_status', e.target.value)}>
+                <option value="">Not assessed</option>
+                <option value="NE">NE — Not Evaluated</option>
+                <option value="DD">DD — Data Deficient</option>
+                <option value="LC">LC — Least Concern</option>
+                <option value="NT">NT — Near Threatened</option>
+                <option value="VU">VU — Vulnerable</option>
+                <option value="EN">EN — Endangered</option>
+                <option value="CR">CR — Critically Endangered</option>
+                <option value="RE">RE — Regionally Extinct</option>
+                <option value="EW">EW — Extinct in the Wild</option>
+                <option value="EX">EX — Extinct</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label htmlFor="form-bd-status-year">Bangladesh Assessment Year</label>
+              <input id="form-bd-status-year" className="form-control" type="number" min="1000" max="2100" value={formData.bd_conservation_status_year} onChange={(e) => updateField('bd_conservation_status_year', e.target.value)} placeholder="e.g. 2015" />
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="form-description">Description</label>
+            <textarea
+              id="form-description"
+              className="form-control"
+              value={formData.description}
+              onChange={(e) => updateField('description', e.target.value)}
+              placeholder="A brief description of the species..."
+              rows={4}
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="form-habitat">Habitat</label>
+            <input
+              id="form-habitat"
+              className="form-control"
+              value={formData.habitat}
+              onChange={(e) => updateField('habitat', e.target.value)}
+              placeholder="e.g. Mangrove forests, Sundarbans"
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="form-references">References (HTML/Text)</label>
+            <textarea
+              id="form-references"
+              className="form-control"
+              value={formData.references}
+              onChange={(e) => updateField('references', e.target.value)}
+              placeholder="Source links, research papers, etc."
+              rows={4}
+            />
+          </div>
+
+          <div className="form-group" style={{ border: '1px solid var(--border-color)', padding: '16px', borderRadius: 'var(--radius)', background: 'var(--bg-secondary)', marginTop: '8px' }}>
+            <h3 style={{ fontSize: '14px', marginBottom: '12px', borderBottom: '1px solid var(--border-color)', paddingBottom: '8px' }}>External Links</h3>
+            <div className="form-row" style={{ marginBottom: '12px' }}>
+              <div style={{ flex: 1 }}>
+                <label>Wikipedia URL</label>
+                <input type="url" className="form-control" value={formData.external_links?.wikipedia || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, wikipedia: e.target.value })} placeholder="https://wikipedia.org/wiki/..." />
+              </div>
+              <div style={{ flex: 1 }}>
+                <label>iNaturalist URL</label>
+                <input type="url" className="form-control" value={formData.external_links?.inaturalist || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, inaturalist: e.target.value })} placeholder="https://inaturalist.org/taxa/..." />
+              </div>
+            </div>
+            <div className="form-row" style={{ marginBottom: '12px' }}>
+              <div style={{ flex: 1 }}>
+                <label>IUCN Redlist URL</label>
+                <input type="url" className="form-control" value={formData.external_links?.iucn || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, iucn: e.target.value })} placeholder="https://iucnredlist.org/species/..." />
+              </div>
+              <div style={{ flex: 1 }}>
+                <label>GBIF URL</label>
+                <input type="url" className="form-control" value={formData.external_links?.gbif || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, gbif: e.target.value })} placeholder="https://gbif.org/species/..." />
+              </div>
+              <div style={{ flex: 1 }}>
+                <label>EOL URL</label>
+                <input type="url" className="form-control" value={formData.external_links?.eol || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, eol: e.target.value })} placeholder="https://eol.org/pages/..." />
+              </div>
+            </div>
+            <div className="form-row" style={{ marginBottom: '12px' }}>
+              <div style={{ flex: 1 }}>
+                <label>POWO URL</label>
+                <input type="url" className="form-control" value={formData.external_links?.powo || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, powo: e.target.value })} placeholder="https://powo.science.kew.org/taxon/..." />
+              </div>
+              <div style={{ flex: 1 }}>
+                <label>WFO URL</label>
+                <input type="url" className="form-control" value={formData.external_links?.wfo || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, wfo: e.target.value })} placeholder="https://www.worldfloraonline.org/taxon/..." />
+              </div>
+            </div>
+            <div className="form-row">
+              <div style={{ flex: 1 }}>
+                <label>Barcode of Life (BOLD) URL</label>
+                <input type="url" className="form-control" value={formData.external_links?.bold || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, bold: e.target.value })} placeholder="https://boldsystems.org/index.php/TaxBrowser_TaxonPage?taxid=..." />
+              </div>
+              <div style={{ flex: 1 }}>
+                <label>Catalogue of Life URL</label>
+                <input type="url" className="form-control" value={formData.external_links?.col || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, col: e.target.value })} placeholder="https://www.catalogueoflife.org/data/taxon/..." />
+              </div>
+            </div>
+          </div>
+
+          <div className="form-group" style={{ marginTop: '12px' }}>
+            <label htmlFor="form-featured-image">Featured Image URL</label>
+            <input
+              id="form-featured-image"
+              className="form-control"
+              value={formData.featured_image_url || ''}
+              onChange={(e) => updateField('featured_image_url', e.target.value)}
+              placeholder="https://example.com/featured-image.jpg"
+            />
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="form-featured-image-credit">Featured Image Credit</label>
+              <input
+                id="form-featured-image-credit"
+                className="form-control"
+                value={formData.featured_image_credit || ''}
+                onChange={(e) => updateField('featured_image_credit', e.target.value)}
+                placeholder="e.g. © John Doe, Photo by Jane Smith"
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="form-featured-image-sex">Featured Image Sex</label>
+              <select
+                id="form-featured-image-sex"
+                className="form-control"
+                value={formData.featured_image_sex || ''}
+                onChange={(e) => updateField('featured_image_sex', e.target.value)}
+              >
+                <option value="">Not specified</option>
+                <option value="male">♂ Male</option>
+                <option value="female">♀ Female</option>
+                <option value="both">♂♀ Male &amp; Female</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="form-additional-images">Additional Image URLs (one per line)</label>
+              <textarea
+                id="form-additional-images"
+                className="form-control"
+                value={formData.additional_image_urls || ''}
+                onChange={(e) => updateField('additional_image_urls', e.target.value)}
+                placeholder="https://example.com/image-2.jpg"
+                rows={3}
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="form-additional-image-credits">Additional Image Credits (one per line)</label>
+              <textarea
+                id="form-additional-image-credits"
+                className="form-control"
+                value={formData.additional_image_credits || ''}
+                onChange={(e) => updateField('additional_image_credits', e.target.value)}
+                placeholder="© Photographer Name"
+                rows={3}
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="form-additional-image-sexes">Additional Image Sex (one per line)</label>
+              <textarea
+                id="form-additional-image-sexes"
+                className="form-control"
+                value={formData.additional_image_sexes || ''}
+                onChange={(e) => updateField('additional_image_sexes', e.target.value)}
+                placeholder="male&#10;female"
+                rows={3}
+              />
+              <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                Match line-by-line: male, female, or both.
+              </small>
+            </div>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label>Upload Featured Image File</label>
+              <input type="file" className="form-control" accept="image/*" onChange={handleFeaturedFileChange} />
+              <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                {pendingImages.featured ? `Selected: ${pendingImages.featured.name}` : 'Optional. Uploaded on save.'}
+              </small>
+            </div>
+            <div className="form-group">
+              <label>Upload Additional Image Files</label>
+              <input type="file" className="form-control" accept="image/*" multiple onChange={handleAdditionalFilesChange} />
+              <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                {pendingImages.additional.length > 0 ? `${pendingImages.additional.length} file(s) selected` : 'Optional gallery images.'}
+              </small>
+            </div>
+          </div>
+
+          {/* Taxonomy section */}
+          <div style={{
+            borderTop: '1px solid var(--border-color)',
+            paddingTop: '18px',
+            marginTop: '12px',
+            marginBottom: '16px',
+          }}>
+            <label style={{
+              display: 'block', fontWeight: 700, fontSize: '14px',
+              marginBottom: '14px', color: 'var(--text-primary)',
+            }}>
+              Taxonomy
+            </label>
+            <div className="form-row">
+              <div className="form-group">
+                <label htmlFor="form-kingdom">Kingdom</label>
+                <input id="form-kingdom" className="form-control" value={formData.taxonomy.kingdom} onChange={(e) => updateTaxonomy('kingdom', e.target.value)} placeholder="e.g. Animalia" />
+              </div>
+              <div className="form-group">
+                <label htmlFor="form-phylum">Phylum</label>
+                <input id="form-phylum" className="form-control" value={formData.taxonomy.phylum} onChange={(e) => updateTaxonomy('phylum', e.target.value)} placeholder="e.g. Chordata" />
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="form-group">
+                <label htmlFor="form-class">Class</label>
+                <input id="form-class" className="form-control" value={formData.taxonomy.class} onChange={(e) => updateTaxonomy('class', e.target.value)} placeholder="e.g. Mammalia" />
+              </div>
+              <div className="form-group">
+                <label htmlFor="form-order">Order</label>
+                <input id="form-order" className="form-control" value={formData.taxonomy.order} onChange={(e) => updateTaxonomy('order', e.target.value)} placeholder="e.g. Carnivora" />
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="form-group">
+                <label htmlFor="form-family">Family</label>
+                <input id="form-family" className="form-control" value={formData.taxonomy.family} onChange={(e) => updateTaxonomy('family', e.target.value)} placeholder="e.g. Felidae" />
+              </div>
+              <div className="form-group">
+                <label htmlFor="form-genus">Genus</label>
+                <input id="form-genus" className="form-control" value={formData.taxonomy.genus} onChange={(e) => updateTaxonomy('genus', e.target.value)} placeholder="e.g. Panthera" />
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="form-group">
+                <label htmlFor="form-taxonomic-authority">Taxonomic Authority</label>
+                <input id="form-taxonomic-authority" className="form-control" value={formData.taxonomy.taxonomic_authority} onChange={(e) => updateTaxonomy('taxonomic_authority', e.target.value)} placeholder="e.g. Hodgson" />
+              </div>
+              <div className="form-group">
+                <label htmlFor="form-authority-year">Authority Year</label>
+                <input id="form-authority-year" className="form-control" type="number" min="1000" max="2100" value={formData.taxonomy.authority_year} onChange={(e) => updateTaxonomy('authority_year', e.target.value)} placeholder="e.g. 1845" />
+              </div>
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="form-coords">Location Coordinates (JSON)</label>
+            <textarea
+              id="form-coords"
+              className="form-control"
+              value={coordsText}
+              onChange={(e) => updateCoords(e.target.value)}
+              placeholder={`[{"lat": 21.9497, "lng": 89.1833, "label": "Sundarbans"}]`}
+              style={{ fontFamily: 'monospace', fontSize: '12px', minHeight: '80px' }}
+            />
+            <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+              Array of {'{lat, lng, label}'} objects for Leaflet map markers.
+            </small>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="form-status">Publication Status</label>
+            <select
+              id="form-status"
+              className="form-control"
+              value={formData.status}
+              onChange={(e) => updateField('status', e.target.value)}
+            >
+              <option value="draft">Draft</option>
+              <option value="pending_review">Pending Review</option>
+              <option value="published">Published</option>
+            </select>
+            <small style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', marginTop: '4px' }}>
+              Only Published species appear on the public site.
+            </small>
+          </div>
+        </div>
+
+        {/* Sticky Modal Footer */}
+        <div style={{
+          padding: '14px 22px',
+          borderTop: '1px solid var(--border-color)',
+          display: 'flex',
+          justifyContent: 'flex-end',
+          gap: '10px',
+          background: 'var(--bg-card)',
+          flexShrink: 0,
+        }}>
+          <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn btn-primary" id="btn-save-species" onClick={onSave}>
             {editingId ? 'Save Changes' : 'Create Species'}
           </button>
         </div>
       </div>
     </div>
   );
+
+  return createPortal(modalContent, document.body);
 }
 
 // ============================================================

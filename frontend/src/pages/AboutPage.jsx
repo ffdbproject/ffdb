@@ -2,6 +2,9 @@ import { Helmet } from 'react-helmet-async';
 import { Link } from 'react-router-dom';
 import '../styles/pages/about-page.css';
 
+const LOGO_ASSETS_URL = 'https://drive.google.com/drive/folders/1UloyRQUzwvK8cTO1VoTEIw8ObPyhQK0E';
+const GITHUB_REPO_URL = 'https://github.com/ffdbproject/ffdb';
+
 export default function AboutPage() {
   const siteOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const pageJsonLd = {
@@ -9,17 +12,17 @@ export default function AboutPage() {
     '@type': 'WebPage',
     name: 'About - FFDB',
     url: `${siteOrigin}/about`,
-    description: 'Learn about Flora and Fauna Database of Bangladesh, our mission, vision, history, and conservation efforts.',
+    description: 'Learn about Flora and Fauna Database of Bangladesh (FFDB), our mission, open licensing, brand assets, and conservation efforts.',
   };
 
   return (
     <div className="page-enter container" id="about-page" style={{ paddingTop: '40px', paddingBottom: '80px' }}>
       <Helmet>
         <title>About - FFDB</title>
-        <meta name="description" content="Learn about Flora and Fauna Database of Bangladesh, our mission, vision, history, and conservation efforts." />
+        <meta name="description" content="Learn about Flora and Fauna Database of Bangladesh (FFDB), our mission, open licensing, brand assets, and conservation efforts." />
         <meta name="author" content="FFDB" />
         <meta property="og:title" content="About - FFDB" />
-        <meta property="og:description" content="Learn about Flora and Fauna Database of Bangladesh, our mission, vision, history, and conservation efforts." />
+        <meta property="og:description" content="Learn about Flora and Fauna Database of Bangladesh (FFDB), our mission, open licensing, brand assets, and conservation efforts." />
         <meta property="og:type" content="website" />
         <meta property="og:url" content={`${siteOrigin}/about`} />
         <meta property="og:site_name" content="FFDB" />
@@ -27,23 +30,26 @@ export default function AboutPage() {
         <meta property="og:image:alt" content="Flora and Fauna Database of Bangladesh" />
         <meta name="twitter:card" content="summary" />
         <meta name="twitter:title" content="About - FFDB" />
-        <meta name="twitter:description" content="Learn about Flora and Fauna Database of Bangladesh, our mission, vision, history, and conservation efforts." />
+        <meta name="twitter:description" content="Learn about Flora and Fauna Database of Bangladesh (FFDB), our mission, open licensing, brand assets, and conservation efforts." />
         <link rel="canonical" href={`${siteOrigin}/about`} />
         <script type="application/ld+json">{JSON.stringify(pageJsonLd)}</script>
       </Helmet>
 
-      <div style={{ maxWidth: '700px', margin: '0 auto' }}>
-        <h1 style={{ fontSize: '32px', fontWeight: 800, marginBottom: '6px' }}>About</h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '15px', marginBottom: '24px', lineHeight: 1.6 }}>
-          Flora and Fauna Database of Bangladesh — mission, scope, and history.
-        </p>
+      <section className="page-hero">
+        <h1>About FFDB</h1>
+        <p>Flora and Fauna Database of Bangladesh — open biodiversity knowledge for research, education, and conservation.</p>
+      </section>
 
-        <div className="about-content">
+      <div style={{ maxWidth: '760px', margin: '0 auto' }}>
+        <div className="about-content" style={{ paddingBottom: 0 }}>
           {/* What is FFDB */}
           <section className="about-section">
             <h2 className="about-section-title">What is FFDB?</h2>
             <p className="about-section-text">
-              Flora and Fauna Database of Bangladesh (FFDB) is an open, community-driven biodiversity information platform dedicated to documenting and sharing knowledge about Bangladesh's natural heritage. Our database provides species information including taxonomy, distribution, conservation status, and images.
+              The <strong>Flora and Fauna Database of Bangladesh (FFDB)</strong> is an open, community-curated biodiversity information platform dedicated to documenting Bangladesh&apos;s rich natural heritage. Each species record brings together verified taxonomy, Bangla and English common names, global and national conservation status, habitat details, interactive distribution maps, and reference links.
+            </p>
+            <p className="about-section-text">
+              To maintain scientific accuracy, records are cross-referenced with authoritative biodiversity repositories including GBIF, Catalogue of Life, the IUCN Red List, Wikidata, and iNaturalist, alongside peer-reviewed regional literature.
             </p>
           </section>
 
@@ -51,7 +57,7 @@ export default function AboutPage() {
           <section className="about-section">
             <h2 className="about-section-title">Our Mission</h2>
             <p className="about-section-text">
-              To compile, verify, and disseminate accurate, evidence-based biodiversity information about Bangladesh's flora and fauna. We make this data freely and openly accessible to support conservation, research, and education.
+              To compile, verify, and share accurate, evidence-based biodiversity information about Bangladesh&apos;s flora and fauna—making reliable species data freely accessible to students, researchers, educators, conservationists, and the public.
             </p>
           </section>
 
@@ -59,8 +65,39 @@ export default function AboutPage() {
           <section className="about-section">
             <h2 className="about-section-title">Our Vision</h2>
             <p className="about-section-text">
-              A comprehensive, continually updated biodiversity database that empowers communities, researchers, and policymakers to conserve and sustainably manage natural resources in Bangladesh.
+              A comprehensive, continually updated open biodiversity repository that empowers communities, researchers, and policymakers to understand, protect, and sustainably manage Bangladesh&apos;s ecosystems.
             </p>
+          </section>
+
+          {/* Open Data & Open Source */}
+          <section className="about-section">
+            <h2 className="about-section-title">Open Data &amp; Open Source</h2>
+            <p className="about-section-text">
+              FFDB is built for openness and long-term public access:
+            </p>
+            <ul className="about-feature-list">
+              <li>
+                <strong>Open Content (CC BY 4.0):</strong> Species data and original written content are licensed under{' '}
+                <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>
+                  Creative Commons Attribution 4.0
+                </a>
+                , allowing free sharing and adaptation with attribution.
+              </li>
+              <li>
+                <strong>Open Source Software:</strong> The platform is powered by{' '}
+                <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>
+                  FFDB open source software
+                </a>{' '}
+                on GitHub.
+              </li>
+              <li>
+                <strong>Public API:</strong> Developers and researchers can query species data programmatically through our{' '}
+                <Link to="/api-docs" style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>
+                  API documentation
+                </Link>
+                .
+              </li>
+            </ul>
           </section>
 
           {/* What FFDB Is NOT */}
@@ -72,24 +109,50 @@ export default function AboutPage() {
             <p className="about-section-text">
               FFDB is also not a legal authority or a replacement for official government records, permits, or conservation regulations. Decisions involving compliance, protected status, legal trade, or enforcement should always be verified with the relevant national authorities and official publications.
             </p>
-            <p className="about-section-text">
-              In short, FFDB is a community-curated educational and reference resource. Our role is to organize and share biodiversity information responsibly, not to issue legal certifications, approvals, or binding scientific determinations.
-            </p>
           </section>
 
-          {/* History (plain) */}
+          {/* Brand & Logo Assets */}
           <section className="about-section">
-            <h2 className="about-section-title">History of FFDB</h2>
+            <h2 className="about-section-title">Logo &amp; Wordmark Assets</h2>
             <p className="about-section-text">
-              FFDB was founded to create a centralized, accessible repository of biodiversity data for Bangladesh. Since inception, we've focused on accuracy, accessibility, and community contribution and continue to add and improve species records.
+              Need official FFDB logos or wordmarks for academic citations, presentations, press coverage, or partner materials? Download the official brand assets package below.
             </p>
+            <div style={{
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-color)',
+              borderRadius: 'var(--radius)',
+              padding: '24px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '16px',
+            }}>
+              <div>
+                <h3 style={{ fontSize: '16px', fontWeight: 700, margin: '0 0 4px 0', color: 'var(--text-primary)' }}>
+                  Official FFDB Brand Kit
+                </h3>
+                <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--text-secondary)' }}>
+                  Includes primary logo, wordmark variations, and high-resolution formats on Google Drive.
+                </p>
+              </div>
+              <a
+                href={LOGO_ASSETS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="cta-button cta-secondary"
+                style={{ padding: '10px 20px', fontSize: '14px' }}
+              >
+                Open Logo &amp; Wordmark Assets ↗
+              </a>
+            </div>
           </section>
 
           {/* Call to Action */}
-          <section className="about-section about-cta">
+          <section className="about-section about-cta" style={{ marginBottom: 0 }}>
             <h2 className="about-section-title">Get Involved</h2>
             <p className="about-section-text">
-              FFDB is a community project. Whether you're a researcher, educator, photographer, or wildlife enthusiast, you can help us build a more complete picture of Bangladesh's biodiversity.
+              FFDB is a community project. Whether you&apos;re a researcher, educator, photographer, or wildlife enthusiast, you can help us build a more complete picture of Bangladesh&apos;s biodiversity.
             </p>
             <div className="cta-buttons">
               <Link to="/contribute" className="cta-button cta-primary">
@@ -98,8 +161,8 @@ export default function AboutPage() {
               <Link to="/report-problem" className="cta-button cta-secondary">
                 Report an Issue
               </Link>
-              <Link to="/api-docs" className="cta-button cta-secondary">
-                Explore Our API
+              <Link to="/donate" className="cta-button cta-secondary">
+                Support FFDB
               </Link>
             </div>
           </section>

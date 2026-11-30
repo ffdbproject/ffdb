@@ -1,11 +1,11 @@
 const routeLoaders = {
-  '/': () => import('../pages/HomePage'),
   '/species': () => import('../pages/SpeciesListPage'),
   '/search': () => import('../pages/SearchPage'),
   '/contribute': () => import('../pages/ContributePage'),
   '/report-problem': () => import('../pages/ReportProblemPage'),
   '/team': () => import('../pages/TeamPage'),
   '/about': () => import('../pages/AboutPage'),
+  '/donate': () => import('../pages/DonatePage'),
   '/api-docs': () => import('../pages/ApiDocsPage'),
   '/admin': () => import('../pages/AdminPage'),
   '/admin/species/add': () => import('../pages/AddSpeciesPage'),

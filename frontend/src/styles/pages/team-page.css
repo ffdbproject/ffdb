@@ -140,7 +140,7 @@
 }
 
 /* Empty State */
-.empty-state {
+#team-page .empty-state {
   text-align: center;
   padding: 80px 20px;
   background: var(--bg-card);
@@ -148,18 +148,18 @@
   border: 2px dashed var(--border-color);
 }
 
-.empty-state-icon {
+#team-page .empty-state-icon {
   font-size: 64px;
   margin-bottom: 16px;
 }
 
-.empty-state h3 {
+#team-page .empty-state h3 {
   font-size: 24px;
   color: var(--text-primary);
   margin-bottom: 8px;
 }
 
-.empty-state p {
+#team-page .empty-state p {
   color: var(--text-secondary);
   font-size: 16px;
 }

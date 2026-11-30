@@ -2,8 +2,8 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { speciesAPI, authAPI } from '../services/api';
-import { preloadRoute } from '../utils/routePreload';
-import ThemeToggle from '../components/ThemeToggle';
+import AdminHeader from '../components/AdminHeader';
+import { normalizeImageSex } from '../utils/imageSex';
 
 const EMPTY_FORM = {
   scientific_name: '',
@@ -22,8 +22,10 @@ const EMPTY_FORM = {
   external_links: {},
   featured_image_url: '',
   featured_image_credit: '',
+  featured_image_sex: '',
   additional_image_urls: '',
   additional_image_credits: '',
+  additional_image_sexes: '',
   location_coordinates: [],
   status: 'draft',
   taxonomy: {
@@ -40,7 +42,6 @@ const EMPTY_FORM = {
 
 export default function AddSpeciesPage() {
   const navigate = useNavigate();
-  const prefetchAdmin = () => preloadRoute('/admin');
   const [activeTab, setActiveTab] = useState('form'); // 'form' or 'json'
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [jsonInput, setJsonInput] = useState('');
@@ -192,6 +193,7 @@ export default function AddSpeciesPage() {
     try {
       const featuredImageUrl = (formData.featured_image_url || '').trim();
       const featuredImageCredit = (formData.featured_image_credit || '').trim();
+      const featuredImageSex = normalizeImageSex(formData.featured_image_sex || '');
       const additionalImageUrls = (formData.additional_image_urls || '')
         .split(/\r?\n|,/) 
         .map((url) => url.trim())
@@ -199,6 +201,9 @@ export default function AddSpeciesPage() {
       const additionalImageCredits = (formData.additional_image_credits || '')
         .split(/\r?\n/)
         .map((credit) => credit.trim());
+      const additionalImageSexes = (formData.additional_image_sexes || '')
+        .split(/\r?\n/)
+        .map((sex) => normalizeImageSex(sex));
 
       const images = [...new Set([
         ...(featuredImageUrl ? [featuredImageUrl] : []),
@@ -208,6 +213,9 @@ export default function AddSpeciesPage() {
         image_credit: idx === 0
           ? (featuredImageCredit || null)
           : (additionalImageCredits[idx - 1] || null),
+        sex: idx === 0
+          ? featuredImageSex
+          : (additionalImageSexes[idx - 1] || null),
         is_primary: idx === 0,
       }));
 
@@ -247,6 +255,9 @@ export default function AddSpeciesPage() {
             fd.append('image', pendingImages.featured);
             fd.append('is_primary', 'true');
             fd.append('image_credit', formData.featured_image_credit || '');
+            if (featuredImageSex) {
+              fd.append('sex', featuredImageSex);
+            }
             await fetch(`/api/species/${speciesId}/upload`, {
               method: 'POST',
               headers: uploadHeaders,
@@ -258,11 +269,16 @@ export default function AddSpeciesPage() {
         }
 
         // Upload additional images
-        for (const file of pendingImages.additional) {
+        for (let i = 0; i < pendingImages.additional.length; i++) {
+          const file = pendingImages.additional[i];
+          const fileSex = additionalImageSexes[additionalImageUrls.length + i] || additionalImageSexes[i] || null;
           try {
             const fd = new FormData();
             fd.append('image', file);
             fd.append('is_primary', 'false');
+            if (fileSex) {
+              fd.append('sex', fileSex);
+            }
             await fetch(`/api/species/${speciesId}/upload`, {
               method: 'POST',
               headers: uploadHeaders,
@@ -294,69 +310,7 @@ export default function AddSpeciesPage() {
       </Helmet>
 
       {/* ---- Admin Topbar ---- */}
-      <div className="admin-topbar-shell" style={{
-        background: 'var(--bg-card)',
-        borderBottom: '1px solid var(--border-color)',
-        padding: '0 32px',
-        position: 'relative',
-        zIndex: 900,
-      }}>
-        <div className="container admin-topbar-inner" style={{ display: 'flex', alignItems: 'center', gap: '8px', height: '56px' }}>
-          <h1 style={{ fontSize: '20px', fontWeight: 800, marginRight: '28px', letterSpacing: '-0.3px' }}>
-            <span style={{ color: 'var(--accent-primary)' }}>FFDB</span> Admin
-          </h1>
-          {(userRole === 'admin'
-            ? [
-                { id: 'dashboard', label: 'Dashboard' },
-                { id: 'species', label: 'Manage Species' },
-                { id: 'reports', label: 'Reports' },
-                { id: 'team', label: 'Team' },
-                { id: 'notice', label: 'Site Notice' },
-                { id: 'gbif', label: 'Import from GBIF' },
-              ]
-            : userRole === 'contributor'
-              ? [{ id: 'species', label: 'My Submissions' }]
-              : []
-          ).map((t) => (
-            <button
-              key={t.id}
-              onClick={() => navigate(`/admin${t.id !== 'dashboard' ? `?tab=${t.id}` : ''}`)}
-              onMouseEnter={prefetchAdmin}
-              onFocus={prefetchAdmin}
-              onTouchStart={prefetchAdmin}
-              style={{
-                padding: '8px 18px',
-                borderRadius: '8px',
-                fontSize: '13px',
-                fontWeight: 500,
-                background: 'transparent',
-                color: 'var(--text-secondary)',
-                border: 'none',
-                cursor: 'pointer',
-                transition: 'var(--transition-fast)',
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span style={{
-              display: 'inline-block',
-              padding: '3px 10px',
-              borderRadius: '12px',
-              fontSize: '11px',
-              fontWeight: 600,
-              letterSpacing: '0.5px',
-              textTransform: 'uppercase',
-              background: userRole === 'admin' ? 'rgba(45, 138, 78, 0.12)' : 'rgba(59, 130, 246, 0.12)',
-              color: userRole === 'admin' ? '#2d8a4e' : '#3b82f6',
-            }}>
-              {userRole === 'admin' ? 'Admin' : 'Contributor'}
-            </span>
-            <ThemeToggle />
-          </div>
-        </div>
-      </div>
+      <AdminHeader userRole={userRole} activeTab="species" />
 
       {/* ---- Main Content ---- */}
       <div style={{ maxWidth: '1000px', margin: '0 auto', padding: '40px 20px' }}>
@@ -471,7 +425,7 @@ export default function AddSpeciesPage() {
               />
             </div>
             <div className="form-group">
-              <label htmlFor="form-bengali-name">Bengali Name (বাংলা)</label>
+              <label htmlFor="form-bengali-name">Bangla Name (বাংলা)</label>
               <input
                 id="form-bengali-name"
                 className="form-control"
@@ -646,6 +600,10 @@ export default function AddSpeciesPage() {
                 <label>Barcode of Life (BOLD) URL</label>
                 <input type="url" className="form-control" value={formData.external_links?.bold || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, bold: e.target.value })} placeholder="https://boldsystems.org/index.php/TaxBrowser_TaxonPage?taxid=..." />
               </div>
+              <div style={{ flex: 1 }}>
+                <label>Catalogue of Life URL</label>
+                <input type="url" className="form-control" value={formData.external_links?.col || ''} onChange={(e) => updateField('external_links', { ...formData.external_links, col: e.target.value })} placeholder="https://www.catalogueoflife.org/data/taxon/..." />
+              </div>
             </div>
           </div>
 
@@ -663,18 +621,37 @@ export default function AddSpeciesPage() {
             </small>
           </div>
 
-          <div className="form-group">
-            <label htmlFor="form-featured-image-credit">Featured Image Credit</label>
-            <input
-              id="form-featured-image-credit"
-              className="form-control"
-              value={formData.featured_image_credit || ''}
-              onChange={(e) => updateField('featured_image_credit', e.target.value)}
-              placeholder="e.g. © John Doe, Photo by Jane Smith"
-            />
-            <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
-              Shown on the public species page under the main image.
-            </small>
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="form-featured-image-credit">Featured Image Credit</label>
+              <input
+                id="form-featured-image-credit"
+                className="form-control"
+                value={formData.featured_image_credit || ''}
+                onChange={(e) => updateField('featured_image_credit', e.target.value)}
+                placeholder="e.g. © John Doe, Photo by Jane Smith"
+              />
+              <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                Shown on the public species page under the main image.
+              </small>
+            </div>
+            <div className="form-group">
+              <label htmlFor="form-featured-image-sex">Featured Image Sex</label>
+              <select
+                id="form-featured-image-sex"
+                className="form-control"
+                value={formData.featured_image_sex || ''}
+                onChange={(e) => updateField('featured_image_sex', e.target.value)}
+              >
+                <option value="">Not specified</option>
+                <option value="male">♂ Male</option>
+                <option value="female">♀ Female</option>
+                <option value="both">♂♀ Male &amp; Female</option>
+              </select>
+              <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                Optional. Useful for sexually dimorphic fauna/flora.
+              </small>
+            </div>
           </div>
 
           <div className="form-group">
@@ -691,18 +668,34 @@ export default function AddSpeciesPage() {
             </small>
           </div>
 
-          <div className="form-group">
-            <label htmlFor="form-additional-image-credits">Additional Image Credits (one per line)</label>
-            <textarea
-              id="form-additional-image-credits"
-              className="form-control"
-              value={formData.additional_image_credits || ''}
-              onChange={(e) => updateField('additional_image_credits', e.target.value)}
-              placeholder="© Photographer Name&#10;Image via GBIF"
-            />
-            <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
-              Match each line to the corresponding additional image URL above. Leave a line blank if there is no credit.
-            </small>
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="form-additional-image-credits">Additional Image Credits (one per line)</label>
+              <textarea
+                id="form-additional-image-credits"
+                className="form-control"
+                value={formData.additional_image_credits || ''}
+                onChange={(e) => updateField('additional_image_credits', e.target.value)}
+                placeholder="© Photographer Name&#10;Image via GBIF"
+              />
+              <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                Match each line to the corresponding additional image URL above. Leave a line blank if there is no credit.
+              </small>
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="form-additional-image-sexes">Additional Image Sex (one per line)</label>
+              <textarea
+                id="form-additional-image-sexes"
+                className="form-control"
+                value={formData.additional_image_sexes || ''}
+                onChange={(e) => updateField('additional_image_sexes', e.target.value)}
+                placeholder="male&#10;female"
+              />
+              <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                Match each line to the image above: <code>male</code>, <code>female</code>, or <code>both</code>. Leave blank if unspecified.
+              </small>
+            </div>
           </div>
 
           <div className="form-row">

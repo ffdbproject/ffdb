@@ -22,7 +22,7 @@ import SafeImage from './SafeImage';
  *                         referrers and load fine. If a source blocks it the
  *                         placeholder is shown — better than a proxy timeout.
  */
-export default function SpeciesCard({ species, index = 0 }) {
+export default function SpeciesCard({ species, index = 0, eagerImage = false }) {
   const location = useLocation();
   const {
     id,
@@ -100,7 +100,8 @@ export default function SpeciesCard({ species, index = 0 }) {
             skipProxy
             alt={`Photo of ${displayName}`}
             className="species-card-image"
-            loading={index < 2 ? 'eager' : 'lazy'}
+            loading={eagerImage || index < 2 ? 'eager' : 'lazy'}
+            decoding={eagerImage ? 'sync' : 'async'}
           />
         ) : (
           <div className="species-card-placeholder">

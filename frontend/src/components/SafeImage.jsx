@@ -32,6 +32,7 @@ const SafeImage = forwardRef(function SafeImage({
   height,
   aspectRatio,
   loading,
+  decoding,
   style,
   referrerPolicy,
   ...props
@@ -102,7 +103,7 @@ const SafeImage = forwardRef(function SafeImage({
       src={currentSrc}
       alt={alt}
       loading={loading || 'lazy'}
-      decoding="async"
+      decoding={decoding || 'async'}
       referrerPolicy={currentReferrerPolicy}
       style={computedStyle}
       onError={handleError}

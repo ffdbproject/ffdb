@@ -22,6 +22,8 @@ const CONSERVATION_STATUS_LABELS = {
 };
 import { speciesAPI, resolveAssetUrl, authAPI } from '../services/api';
 import SafeImage from '../components/SafeImage';
+import SexIcon from '../components/SexIcon';
+import { getImageSexMeta } from '../utils/imageSex';
 
 // Leaflet imports
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
@@ -118,7 +120,8 @@ const ExternalLinkItem = ({ platform, url }) => {
     'eol': 'EOL',
     'powo': 'POWO',
     'wfo': 'WFO',
-    'bold': 'Barcode of Life'
+    'bold': 'Barcode of Life',
+    'col': 'Catalogue of Life'
   };
   const name = displayNames[platform.toLowerCase()] || platform;
 
@@ -189,6 +192,11 @@ export default function SpeciesDetailPage({ isPreview = false }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const [prevImageIdx, setPrevImageIdx] = useState(null);
+  const [activeImgLoaded, setActiveImgLoaded] = useState(false);
+  // Stage aspect-ratio, derived from each image's real naturalWidth/naturalHeight.
+  // Starts null so the stage has no reserved height; first onLoad sets it.
+  const [stageRatio, setStageRatio] = useState(null);
   const [lightboxImageIdx, setLightboxImageIdx] = useState(null);
   const [lightboxScale, setLightboxScale] = useState(1);
   const [lightboxPan, setLightboxPan] = useState({ x: 0, y: 0 });
@@ -262,6 +270,11 @@ export default function SpeciesDetailPage({ isPreview = false }) {
     async function fetchSpecies() {
       setLoading(true);
       setError(null);
+      // Reset image gallery state whenever the species changes
+      setActiveImageIdx(0);
+      setPrevImageIdx(null);
+      setActiveImgLoaded(false);
+      setStageRatio(null);
       try {
         const res = isPreviewMode ? await speciesAPI.getPreview(id) : await speciesAPI.getById(id);
         setSpecies(res.data);
@@ -364,11 +377,11 @@ export default function SpeciesDetailPage({ isPreview = false }) {
 
   const preloadAndSetActive = (index) => {
     const target = images[index];
-    if (!target) return;
-    // Switch immediately — don't wait for preload
+    if (!target || index === activeImageIdx) return;
+    // Show old image (prev layer) while new image loads on top
+    setPrevImageIdx(activeImageIdx);
+    setActiveImgLoaded(false);
     setActiveImageIdx(index);
-    // Preload in background for smoother experience
-    preloadImage(target.image_url);
   };
 
   const openLightbox = (index) => {
@@ -597,6 +610,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
   const taxonomy = species.taxonomy || {};
   const coords = species.location_coordinates || [];
   const primaryImage = images.length > 0 ? images[activeImageIdx] || images[0] : null;
+  const primarySexMeta = getImageSexMeta(primaryImage?.sex);
   const fallbackImageUrl = `${siteOrigin}/og-fallback.png`;
 
   // Calculate map center from coordinates
@@ -850,8 +864,17 @@ export default function SpeciesDetailPage({ isPreview = false }) {
         />
 
         <div style={{ color: '#fff', textAlign: 'center', maxWidth: '900px' }}>
-          <div style={{ fontWeight: 700, marginBottom: '4px' }}>
-            {displayName}
+          <div style={{ fontWeight: 700, marginBottom: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <span>{displayName}</span>
+            {(() => {
+              const lbSexMeta = getImageSexMeta(images[lightboxImageIdx]?.sex);
+              return lbSexMeta ? (
+                <span className="image-sex-pill" title={lbSexMeta.label}>
+                  <SexIcon sex={lbSexMeta.value} size={13} />
+                  <span>{lbSexMeta.label}</span>
+                </span>
+              ) : null;
+            })()}
           </div>
           <div style={{ fontSize: '13px', opacity: 0.82 }}>
             {images[lightboxImageIdx].image_credit || 'No credit provided'}
@@ -1040,14 +1063,62 @@ export default function SpeciesDetailPage({ isPreview = false }) {
         {/* Image section */}
         <div className="species-detail-image-wrap">
           {primaryImage ? (
-            <SafeImage
-              src={primaryImage.image_url}
-              imageName={species.scientific_name}
-              alt={`Photo of ${displayName}`}
-              loading="eager"
-              style={{ width: '100%', height: 'auto', display: 'block' }}
-              referrerPolicy="no-referrer"
-            />
+            <div
+              className="species-detail-image-stage"
+              style={stageRatio ? { aspectRatio: stageRatio } : undefined}
+            >
+              {/* Prev layer: old image stays visible underneath while new one loads */}
+              {prevImageIdx !== null && images[prevImageIdx] && (
+                <SafeImage
+                  key={`prev-${prevImageIdx}`}
+                  src={images[prevImageIdx].image_url}
+                  imageName={species.scientific_name}
+                  alt=""
+                  aria-hidden="true"
+                  loading="eager"
+                  decoding="sync"
+                  className="sd-img-prev"
+                  referrerPolicy="no-referrer"
+                />
+              )}
+              {/* Active layer: fades in once loaded (.loaded toggles opacity 0→1) */}
+              <SafeImage
+                key={`active-${activeImageIdx}`}
+                src={primaryImage.image_url}
+                imageName={species.scientific_name}
+                alt={`Photo of ${displayName}`}
+                loading="eager"
+                decoding="async"
+                className={`sd-img-active${activeImgLoaded ? ' loaded' : ''}`}
+                referrerPolicy="no-referrer"
+                onLoad={(e) => {
+                  // Read natural image dimensions and store as stage ratio.
+                  // This is done on each image load so the frame always
+                  // matches the loaded image's real aspect ratio exactly.
+                  const { naturalWidth, naturalHeight } = e.currentTarget;
+                  if (naturalWidth && naturalHeight) {
+                    setStageRatio(`${naturalWidth} / ${naturalHeight}`);
+                  }
+                  setActiveImgLoaded(true);
+                  // Once new image is fully visible, drop the prev layer
+                  setTimeout(() => setPrevImageIdx(null), 300);
+                }}
+                onError={() => {
+                  // If new image fails, still clear opacity so something shows
+                  setActiveImgLoaded(true);
+                  setTimeout(() => setPrevImageIdx(null), 300);
+                }}
+              />
+              {primarySexMeta && (
+                <span
+                  className="image-sex-overlay"
+                  title={primarySexMeta.label}
+                  aria-label={primarySexMeta.label}
+                >
+                  <SexIcon sex={primarySexMeta.value} size={15} />
+                </span>
+              )}
+            </div>
           ) : (
             <div className="species-card-placeholder" style={{ aspectRatio: '4/3', fontSize: '72px' }}>
               {species.category === 'flora' ? 'Flora' : 'Fauna'}
@@ -1083,12 +1154,16 @@ export default function SpeciesDetailPage({ isPreview = false }) {
               overscrollBehaviorX: 'contain',
               scrollSnapType: 'x proximity',
             }}>
-              {images.map((img, i) => (
+              {images.map((img, i) => {
+                const thumbSexMeta = getImageSexMeta(img.sex);
+                return (
                 <button
                   type="button"
                   key={img.id}
                   onClick={() => preloadAndSetActive(i)}
+                  title={thumbSexMeta ? `${thumbSexMeta.label}` : undefined}
                   style={{
+                    position: 'relative',
                     width: '82px',
                     borderRadius: '6px',
                     border: i === activeImageIdx
@@ -1106,6 +1181,14 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                     scrollSnapAlign: 'start',
                   }}
                 >
+                  {thumbSexMeta && (
+                    <span
+                      className="image-sex-thumb-badge"
+                      aria-label={thumbSexMeta.label}
+                    >
+                      <SexIcon sex={thumbSexMeta.value} size={11} />
+                    </span>
+                  )}
                   <SafeImage
                     src={img.thumbnail_url || img.image_url}
                     imageName={species.scientific_name}
@@ -1117,7 +1200,8 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                     referrerPolicy="no-referrer"
                   />
                 </button>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -1336,6 +1420,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                   <td>
                     <Link
                       to={`/species?${rank}=${encodeURIComponent(taxonomy[rank])}`}
+                      onClick={() => window.scrollTo({ top: 0, left: 0, behavior: 'auto' })}
                       style={{
                         color: 'var(--accent-primary)',
                         textDecoration: 'none',
@@ -1378,7 +1463,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
               center={mapCenter}
               zoom={mapZoom}
               style={{ height: '100%', width: '100%' }}
-              scrollWheelZoom={false}
+              scrollWheelZoom={true}
             >
               <TileLayer
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -1411,33 +1496,18 @@ export default function SpeciesDetailPage({ isPreview = false }) {
           </div>
 
           {/* Location list below map */}
-          <div style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '8px',
-            marginTop: '12px',
-            marginBottom: '32px',
-          }}>
+          <div className="species-location-list">
             {coords.map((point, i) => (
               <div
                 key={i}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '8px 14px',
-                  background: 'var(--bg-card)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: '13px',
-                }}
+                className="species-location-chip"
               >
-                <span style={{ color: 'var(--accent-primary)', fontWeight: 700 }}>Loc</span>
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: '13px' }}>
+                <span className="species-location-label">Loc</span>
+                <div className="species-location-info">
+                  <div className="species-location-name">
                     {point.label || `Location ${i + 1}`}
                   </div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                  <div className="species-location-coordinates">
                     {point.lat.toFixed(4)}°N, {point.lng.toFixed(4)}°E
                   </div>
                 </div>
@@ -1460,7 +1530,9 @@ export default function SpeciesDetailPage({ isPreview = false }) {
               gap: '12px',
               marginBottom: '40px',
             }}>
-              {images.map((img, i) => (
+              {images.map((img, i) => {
+                const gallerySexMeta = getImageSexMeta(img.sex);
+                return (
                 <div
                   key={img.id}
                   onClick={() => openLightbox(i)}
@@ -1473,16 +1545,27 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                     position: 'relative',
                   }}
                 >
-                  <SafeImage
-                    src={img.image_url}
-                    imageName={species.scientific_name}
-                    alt={`Gallery photo ${i + 1} of ${displayName}`}
-                    width={800}
-                    height={600}
-                    style={{ width: '100%', height: 'auto', objectFit: 'cover', display: 'block' }}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                  />
+                  <div style={{ position: 'relative' }}>
+                    <SafeImage
+                      src={img.image_url}
+                      imageName={species.scientific_name}
+                      alt={`Gallery photo ${i + 1} of ${displayName}`}
+                      width={800}
+                      height={600}
+                      style={{ width: '100%', height: 'auto', objectFit: 'cover', display: 'block' }}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                    />
+                    {gallerySexMeta && (
+                      <span
+                        className="image-sex-overlay image-sex-overlay-sm"
+                        title={gallerySexMeta.label}
+                        aria-label={gallerySexMeta.label}
+                      >
+                        <SexIcon sex={gallerySexMeta.value} size={13} />
+                      </span>
+                    )}
+                  </div>
                   <div style={{
                     padding: '8px 10px 10px',
                     background: 'var(--bg-card)',
@@ -1508,7 +1591,8 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                     </span>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </DeferredMount>
         </>
@@ -2023,7 +2107,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                   </label>
 
                   <label>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '5px', fontWeight: 600 }}>Bengali Name (বাংলা নাম)</div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '5px', fontWeight: 600 }}>Bangla Name (বাংলা নাম)</div>
                     <input
                       type="text"
                       className="form-control"
@@ -2356,6 +2440,18 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                           value={editForm.external_links?.bold || ''}
                           onChange={(e) => updateExternalLinkField('bold', e.target.value)}
                           placeholder="https://www.boldsystems.org/..."
+                          style={{ width: '100%' }}
+                        />
+                      </label>
+
+                      <label>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600 }}>Catalogue of Life URL</div>
+                        <input
+                          type="url"
+                          className="form-control"
+                          value={editForm.external_links?.col || ''}
+                          onChange={(e) => updateExternalLinkField('col', e.target.value)}
+                          placeholder="https://www.catalogueoflife.org/data/taxon/..."
                           style={{ width: '100%' }}
                         />
                       </label>

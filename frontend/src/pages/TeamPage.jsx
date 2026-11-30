@@ -51,10 +51,10 @@ export default function TeamPage() {
         <script type="application/ld+json">{JSON.stringify(pageJsonLd)}</script>
       </Helmet>
 
-      <div style={{ maxWidth: '700px', margin: '0 auto', marginBottom: '40px' }}>
-        <h1 style={{ fontSize: '32px', fontWeight: 800, marginBottom: '6px' }}>Team</h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '15px', lineHeight: 1.6 }}>Meet the team</p>
-      </div>
+      <section className="page-hero">
+        <h1>Team</h1>
+        <p>Meet the people maintaining and growing FFDB.</p>
+      </section>
 
       <div className="team-content">
         {loading ? (

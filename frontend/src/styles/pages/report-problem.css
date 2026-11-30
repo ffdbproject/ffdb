@@ -65,13 +65,13 @@
   border-bottom: 2px solid var(--border-color);
 }
 
-.form-group {
+#report-problem-page .form-group {
   display: flex;
   flex-direction: column;
   margin-bottom: 20px;
 }
 
-.form-group label {
+#report-problem-page .form-group label {
   font-weight: 600;
   color: var(--text-primary);
   margin-bottom: 8px;
@@ -81,19 +81,19 @@
   gap: 6px;
 }
 
-.required {
+#report-problem-page .required {
   color: var(--error-color, #f44336);
   font-weight: 700;
 }
 
-.optional {
+#report-problem-page .optional {
   color: var(--text-muted);
   font-weight: 400;
   font-size: 12px;
 }
 
-.form-group input,
-.form-group textarea {
+#report-problem-page .form-group input,
+#report-problem-page .form-group textarea {
   padding: 12px 16px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
@@ -104,25 +104,25 @@
   color: var(--text-primary);
 }
 
-.form-group input::placeholder,
-.form-group textarea::placeholder {
+#report-problem-page .form-group input::placeholder,
+#report-problem-page .form-group textarea::placeholder {
   color: var(--text-muted);
 }
 
-.form-group input:focus,
-.form-group textarea:focus {
+#report-problem-page .form-group input:focus,
+#report-problem-page .form-group textarea:focus {
   outline: none;
   border-color: var(--accent-primary);
   background: var(--bg-primary);
   box-shadow: 0 0 0 3px rgba(13, 124, 102, 0.1);
 }
 
-.form-group textarea {
+#report-problem-page .form-group textarea {
   resize: vertical;
   min-height: 140px;
 }
 
-.char-count {
+#report-problem-page .char-count {
   display: block;
   font-size: 12px;
   color: var(--text-muted);
@@ -130,24 +130,24 @@
   text-align: right;
 }
 
-.form-hint {
+#report-problem-page .form-hint {
   display: block;
   font-size: 12px;
   color: var(--text-muted);
   margin-top: 6px;
 }
 
-.form-row {
+#report-problem-page .form-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
 
-.form-row .form-group {
+#report-problem-page .form-row .form-group {
   margin-bottom: 0;
 }
 
-.btn {
+#report-problem-page .btn {
   padding: 14px 32px;
   font-size: 15px;
   border: none;
@@ -162,18 +162,18 @@
   gap: 8px;
 }
 
-.btn-primary {
+#report-problem-page .btn-primary {
   background: var(--accent-gradient);
   color: white;
   box-shadow: 0 4px 16px var(--accent-glow);
 }
 
-.btn-primary:hover:not(:disabled) {
+#report-problem-page .btn-primary:hover:not(:disabled) {
   transform: translateY(-2px);
   box-shadow: 0 6px 24px var(--accent-glow);
 }
 
-.btn-primary:disabled {
+#report-problem-page .btn-primary:disabled {
   opacity: 0.6;
   cursor: not-allowed;
   transform: none;

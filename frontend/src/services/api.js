@@ -171,12 +171,15 @@ export const speciesAPI = {
   /**
    * Upload image for a species
    */
-  uploadImage(id, file, isPrimary = false, imageCredit = '') {
+  uploadImage(id, file, isPrimary = false, imageCredit = '', sex = '') {
     const formData = new FormData();
     formData.append('image', file);
     formData.append('is_primary', isPrimary);
     if (imageCredit && imageCredit.trim()) {
       formData.append('image_credit', imageCredit.trim());
+    }
+    if (sex && sex.trim()) {
+      formData.append('sex', sex.trim());
     }
 
     return request(`/species/${id}/upload`, {

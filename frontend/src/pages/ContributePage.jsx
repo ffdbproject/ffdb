@@ -117,13 +117,13 @@ export default function ContributePage() {
         <script type="application/ld+json">{JSON.stringify(pageJsonLd)}</script>
       </Helmet>
       <div style={{ maxWidth: '700px', margin: '0 auto' }}>
-        <h1 style={{ fontSize: '32px', fontWeight: 800, marginBottom: '6px' }}>
-          Contribute Data
-        </h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '15px', marginBottom: '8px', lineHeight: 1.6 }}>
-          Help us grow the Flora and Fauna Database of Bangladesh by submitting species data.
-          Your contribution will be reviewed by our team before publishing. If you want to volunteer directly with FFDB team, email us at <a href="mailto:ffdbproject@gmail.com">ffdbproject@gmail.com</a>.
-        </p>
+        <section className="page-hero">
+          <h1>Contribute Data</h1>
+          <p>
+            Help us grow the Flora and Fauna Database of Bangladesh by submitting species data.
+            Your contribution will be reviewed before publication.
+          </p>
+        </section>
 
         {/* Info banner */}
         <div style={{
@@ -190,7 +190,7 @@ export default function ContributePage() {
               />
             </div>
             <div className="form-group">
-              <label htmlFor="contrib-bengali">Bengali Name (বাংলা)</label>
+              <label htmlFor="contrib-bengali">Bangla Name (বাংলা)</label>
               <input
                 id="contrib-bengali"
                 className="form-control"

@@ -69,6 +69,7 @@ export default function ImportDatabasePage() {
     <div className="page-enter admin-shell" style={{ padding: '36px 20px', minHeight: '85vh' }}>
       <Helmet>
         <title>Import Database - FFDB Admin</title>
+        <meta name="robots" content="noindex, nofollow" />
       </Helmet>
 
       <div style={{ maxWidth: 720, margin: '0 auto' }}>

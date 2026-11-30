@@ -27,11 +27,30 @@ const AboutPage = lazy(() => import('./pages/AboutPage'));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 const TermsPage = lazy(() => import('./pages/TermsPage'));
 const ContactPage = lazy(() => import('./pages/ContactPage'));
+const DonatePage = lazy(() => import('./pages/DonatePage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
+
+const resetScrollPaths = new Set([
+  '/contribute',
+  '/report-problem',
+  '/team',
+  '/about',
+  '/donate',
+  '/api-docs',
+  '/privacy',
+  '/terms',
+  '/contact',
+]);
 
 function AppShell() {
   const location = useLocation();
   const previousPathRef = useRef(`${location.pathname}${location.search}${location.hash}`);
+
+  useEffect(() => {
+    if (resetScrollPaths.has(location.pathname)) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }
+  }, [location.pathname]);
 
   useEffect(() => {
     const currentPath = `${location.pathname}${location.search}${location.hash}`;
@@ -78,6 +97,7 @@ function AppShell() {
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/terms" element={<TermsPage />} />
               <Route path="/contact" element={<ContactPage />} />
+              <Route path="/donate" element={<DonatePage />} />
               <Route path="/api-docs" element={<ApiDocsPage />} />
               <Route path="/admin/species/add" element={<AddSpeciesPage />} />
               <Route path="/admin" element={<AdminPage />} />

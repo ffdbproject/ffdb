@@ -8,8 +8,9 @@ export default function HomePage() {
   const [stats, setStats] = useState(null);
   const [recentSpecies, setRecentSpecies] = useState([]);
   const [loading, setLoading] = useState(true);
-  const homePageRef = useRef(null);
+  const [heroQuery, setHeroQuery] = useState('');
   const navigate = useNavigate();
+  const homePageRef = useRef(null);
   const siteOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const canonicalUrl = `${siteOrigin}/`;
   const fallbackImageUrl = `${siteOrigin}/og-fallback.png`;
@@ -54,7 +55,44 @@ export default function HomePage() {
   }, [loading, shouldRestoreScroll]);
 
   useEffect(() => {
+    const cacheKey = 'ffdb_home_cache_v1';
+
     async function fetchData() {
+      if (shouldRestoreScroll) {
+        try {
+          const cached = sessionStorage.getItem(cacheKey);
+          if (cached) {
+            const { stats: cachedStats, recentSpecies: cachedRecent, cachedAt } = JSON.parse(cached);
+            setStats(cachedStats || null);
+            setRecentSpecies(cachedRecent || []);
+            setLoading(false);
+
+            if (cachedAt && (Date.now() - cachedAt < 60 * 1000)) {
+              return;
+            }
+
+            try {
+              const [statsRes, speciesRes] = await Promise.all([
+                speciesAPI.getStats({ scope: 'published' }),
+                speciesAPI.getAll({ page: 1, limit: 8 }),
+              ]);
+              if (JSON.stringify(statsRes.data) !== JSON.stringify(cachedStats)) {
+                setStats(statsRes.data);
+              }
+              if (JSON.stringify(speciesRes.data) !== JSON.stringify(cachedRecent)) {
+                setRecentSpecies(speciesRes.data);
+              }
+              sessionStorage.setItem(cacheKey, JSON.stringify({
+                stats: statsRes.data,
+                recentSpecies: speciesRes.data,
+                cachedAt: Date.now(),
+              }));
+            } catch { /* ignore background refresh errors */ }
+            return;
+          }
+        } catch { /* fall through to normal fetch */ }
+      }
+
       try {
         const [statsRes, speciesRes] = await Promise.all([
           speciesAPI.getStats({ scope: 'published' }),
@@ -62,6 +100,13 @@ export default function HomePage() {
         ]);
         setStats(statsRes.data);
         setRecentSpecies(speciesRes.data);
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify({
+            stats: statsRes.data,
+            recentSpecies: speciesRes.data,
+            cachedAt: Date.now(),
+          }));
+        } catch { /* ignore storage errors */ }
       } catch (err) {
         console.error('Failed to load homepage data:', err);
       } finally {
@@ -69,7 +114,20 @@ export default function HomePage() {
       }
     }
     fetchData();
-  }, []);
+  }, [shouldRestoreScroll]);
+
+  const handleHeroSearch = (e) => {
+    e.preventDefault();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    const trimmed = heroQuery.trim();
+    if (trimmed) {
+      navigate(`/search?q=${encodeURIComponent(trimmed)}`);
+    } else {
+      navigate('/species');
+    }
+  };
 
   return (
     <div className="page-enter" id="home-page" ref={homePageRef}>
@@ -101,11 +159,30 @@ export default function HomePage() {
         <div className="hero-content">
           <h1>
             Flora and Fauna Database of{' '}
-            <span className="highlight">Bangladesh</span> (FFDB)
+            <span className="highlight">Bangladesh</span>
           </h1>
           <p>
             Explore the rich biodiversity of Bangladesh, from iconic wildlife to native and exotic plants found across forests, rivers, and wetlands. A centralized, authoritative database for researchers, students, and conservationists.
           </p>
+          <form className="search-hero" onSubmit={handleHeroSearch} role="search" style={{ margin: '28px auto 32px' }}>
+            <div className="search-bar-wrap">
+              <svg className="search-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="search"
+                enterKeyHint="search"
+                value={heroQuery}
+                onChange={(e) => setHeroQuery(e.target.value)}
+                placeholder="Search by scientific, English, or Bangla name..."
+                aria-label="Search species"
+              />
+              <button type="submit" className="search-bar-btn">
+                Search
+              </button>
+            </div>
+          </form>
           {stats ? (
             <div className="hero-stats">
               <div className="hero-stat">
@@ -127,7 +204,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <div className="container">
+      <div className="container" style={{ paddingBottom: '64px' }}>
         {/* Recent Species */}
         <div className="section-header">
           <h2>Recently Added Species</h2>
@@ -142,7 +219,7 @@ export default function HomePage() {
         ) : recentSpecies.length > 0 ? (
           <div className="species-grid">
             {recentSpecies.map((sp, i) => (
-              <SpeciesCard key={sp.id} species={sp} index={i} />
+              <SpeciesCard key={sp.id} species={sp} index={i} eagerImage={shouldRestoreScroll} />
             ))}
           </div>
         ) : (

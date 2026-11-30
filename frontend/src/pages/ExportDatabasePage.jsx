@@ -49,6 +49,7 @@ export default function ExportDatabasePage() {
     <div className="page-enter admin-shell" style={{ padding: '36px 20px', minHeight: '85vh' }}>
       <Helmet>
         <title>Export Database - FFDB Admin</title>
+        <meta name="robots" content="noindex, nofollow" />
       </Helmet>
 
       <div style={{ maxWidth: 720, margin: '0 auto' }}>

@@ -11,6 +11,32 @@ export default function Footer() {
   return (
     <footer className="footer" id="main-footer">
       <div className="footer-content">
+        {/* Donate Button above footer menu */}
+        <div className="footer-donate-cta" style={{ marginBottom: '28px', textAlign: 'center' }}>
+          <Link
+            to="/donate"
+            {...prefetchProps('/donate')}
+            className="btn btn-primary footer-donate-btn"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '10px 24px',
+              fontSize: '14px',
+              fontWeight: 700,
+              borderRadius: '9999px',
+              textDecoration: 'none',
+              boxShadow: '0 4px 14px rgba(var(--accent-primary-rgb), 0.25)',
+              transition: 'all 0.2s ease',
+            }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+            </svg>
+            <span>Donate</span>
+          </Link>
+        </div>
+
         <div className="footer-links">
           <Link to="/team" {...prefetchProps('/team')}>Team</Link>
           <Link to="/contribute" {...prefetchProps('/contribute')}>Contribute</Link>
@@ -39,6 +65,9 @@ export default function Footer() {
         </div>
         <p>
           © {new Date().getFullYear()} Flora and Fauna Database of Bangladesh (FFDB).
+        </p>
+        <p style={{ fontSize: '13px', marginTop: '6px', color: 'var(--text-muted)' }}>
+          Powered by <a href="https://github.com/ffdbproject/ffdb" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', textDecoration: 'none', fontWeight: 500 }}>FFDB open source software</a>.
         </p>
         <p style={{ fontSize: '11px', marginTop: '12px', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
           <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="license noopener noreferrer">

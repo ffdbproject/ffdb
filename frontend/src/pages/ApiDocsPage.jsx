@@ -5,11 +5,11 @@ const endpointGroups = [
     title: 'Public data',
     items: [
       { method: 'GET', path: '/api/health', summary: 'Health check' },
-      { method: 'GET', path: '/api/public/data-dump?format=json|csv', summary: 'Bulk download published species dataset with Bengali names, taxonomy authority, conservation assessments, years, images, references, and links' },
+      { method: 'GET', path: '/api/public/data-dump?format=json|csv', summary: 'Bulk download published species dataset with Bangla names, taxonomy authority, conservation assessments, years, images, references, and links' },
       { method: 'GET', path: '/api/species', summary: 'List published species with pagination and filters' },
-      { method: 'GET', path: '/api/species/:id', summary: 'Fetch a single species with taxonomy and images' },
+      { method: 'GET', path: '/api/species/:id', summary: 'Fetch a single species with taxonomy and images (including credit and optional specimen sex)' },
       { method: 'POST', path: '/api/species/contribute', summary: 'Public contribution endpoint (always stored as draft)' },
-      { method: 'GET', path: '/api/search?q=term', summary: 'Search by scientific, English, or Bengali name' },
+      { method: 'GET', path: '/api/search?q=term', summary: 'Search by scientific, English, or Bangla name' },
       { method: 'GET', path: '/api/search/suggest?q=term', summary: 'Autocomplete suggestions for the header search' },
       { method: 'GET', path: '/api/team', summary: 'List public team members' },
       { method: 'GET', path: '/sitemap.xml', summary: 'XML sitemap for published species and key pages' },
@@ -26,7 +26,7 @@ const endpointGroups = [
       { method: 'POST', path: '/api/species', summary: 'Create a species record' },
       { method: 'PUT', path: '/api/species/:id', summary: 'Update a species record' },
       { method: 'POST', path: '/api/species/:id/delete', summary: 'Delete a species record' },
-      { method: 'POST', path: '/api/species/:id/upload', summary: 'Upload a species image file' },
+      { method: 'POST', path: '/api/species/:id/upload', summary: 'Upload a species image file (supports optional image_credit and sex: male | female | both)' },
       { method: 'GET', path: '/api/species/stats/overview', summary: 'Get dashboard statistics' },
       { method: 'POST', path: '/api/admin/enrich/:id', summary: 'Trigger backend enrichment for a species' },
       { method: 'GET', path: '/api/admin/gbif/search?q=term', summary: 'Search GBIF from the admin panel' },
@@ -75,7 +75,7 @@ export default function ApiDocsPage() {
 
       <div className="docs-hero">
         <div>
-          <h1>FFDB API Documentation</h1>
+          <h1>API Documentation</h1>
           <p>
             Use the public endpoints to browse published species, search names,
             and integrate the database into research tools or companion apps.
@@ -164,7 +164,7 @@ curl ${siteOrigin || 'https://your-domain.com'}/api/search/suggest?q=pan`}</code
           <h2>CSV columns</h2>
           <p>
             The CSV download includes the same public species metadata as JSON,
-            flattened into columns. Bengali text is returned as UTF-8 with a BOM
+            flattened into columns. Bangla text is returned as UTF-8 with a BOM
             for compatibility with spreadsheet applications.
           </p>
           <pre className="docs-code-block"><code>{`public_id, scientific_name, english_name, bengali_name,
@@ -219,6 +219,7 @@ status, published_at, created_at, updated_at`}</code></pre>
       "id": 12,
       "image_url": "https://upload.wikimedia.org/...",
       "image_credit": "Wikimedia Commons",
+      "sex": "male",
       "is_primary": true,
       "thumbnail_url": null
     }],

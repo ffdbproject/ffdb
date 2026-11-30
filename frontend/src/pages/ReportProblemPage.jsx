@@ -105,8 +105,10 @@ function ReportProblemPage() {
       </Helmet>
 
       <div style={{ maxWidth: '700px', margin: '0 auto' }}>
-        <h1 style={{ fontSize: '32px', fontWeight: 800, marginBottom: '6px' }}>Report a Problem</h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '15px', marginBottom: '24px', lineHeight: 1.6 }}>Help us improve the database by reporting any issues you encounter</p>
+        <section className="page-hero">
+          <h1>Report a Problem</h1>
+          <p>Help us improve the database by reporting any issues you encounter.</p>
+        </section>
 
         <div className="report-form-wrapper">
           {success ? (

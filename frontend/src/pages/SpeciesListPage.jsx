@@ -89,17 +89,23 @@ export default function SpeciesListPage() {
     async function fetchSpecies() {
       const cacheKey = `ffdb_browse_cache_v2_${location.search}`;
 
-      // On back-navigation, instantly restore cached data while
-      // re-fetching in the background for freshness.
+      // On back-navigation, instantly restore cached data and skip redundant
+      // re-renders/re-fetches if the cached list is under 60s old.
       if (shouldRestoreScroll) {
         try {
           const cached = sessionStorage.getItem(cacheKey);
           if (cached) {
-            const { data, pagination: pag } = JSON.parse(cached);
-            setSpecies(data.filter((item) => item.status === 'published'));
+            const { data, pagination: pag, cachedAt } = JSON.parse(cached);
+            const published = data.filter((item) => item.status === 'published');
+            setSpecies(published);
             setPagination(pag);
             setLoading(false);
-            // Still re-fetch silently in background
+
+            if (cachedAt && (Date.now() - cachedAt < 60 * 1000)) {
+              return;
+            }
+
+            // Silently check for updates if cache is older than 60s
             try {
               const params = { page: filters.page, limit: filters.limit };
               if (filters.category) params.category = filters.category;
@@ -113,9 +119,12 @@ export default function SpeciesListPage() {
               if (filters.family) params.family = filters.family;
               if (filters.genus) params.genus = filters.genus;
               const res = await speciesAPI.getAll(params);
-              setSpecies(res.data.filter((item) => item.status === 'published'));
-              setPagination(res.pagination);
-              sessionStorage.setItem(cacheKey, JSON.stringify({ data: res.data, pagination: res.pagination }));
+              const nextPublished = res.data.filter((item) => item.status === 'published');
+              if (JSON.stringify(nextPublished) !== JSON.stringify(published)) {
+                setSpecies(nextPublished);
+                setPagination(res.pagination);
+              }
+              sessionStorage.setItem(cacheKey, JSON.stringify({ data: res.data, pagination: res.pagination, cachedAt: Date.now() }));
             } catch { /* ignore background refresh errors */ }
             return;
           }
@@ -145,7 +154,7 @@ export default function SpeciesListPage() {
         // too many proxy requests at once.
         // Cache the result for instant back-navigation
         try {
-          sessionStorage.setItem(cacheKey, JSON.stringify({ data: res.data, pagination: res.pagination }));
+          sessionStorage.setItem(cacheKey, JSON.stringify({ data: res.data, pagination: res.pagination, cachedAt: Date.now() }));
         } catch { /* ignore if sessionStorage is full */ }
       } catch (err) {
         console.error('Failed to fetch species:', err);
@@ -155,6 +164,16 @@ export default function SpeciesListPage() {
     }
     fetchSpecies();
   }, [location.search]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const hasTaxonomyFilter = ['kingdom', 'phylum', 'class', 'order', 'family', 'genus']
+      .some((rank) => params.has(rank));
+
+    if (hasTaxonomyFilter && !shouldRestoreScroll) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }
+  }, [location.search, shouldRestoreScroll]);
 
   useLayoutEffect(() => {
     if (loading || !shouldRestoreScroll) return;
@@ -238,12 +257,10 @@ export default function SpeciesListPage() {
         <link rel="canonical" href={canonicalUrl} />
         <script type="application/ld+json">{JSON.stringify(listJsonLd)}</script>
       </Helmet>
-      <h1 style={{ fontSize: '32px', fontWeight: 800, marginBottom: '8px' }}>
-        Browse Species
-      </h1>
-      <p style={{ color: 'var(--text-muted)', marginBottom: '24px', fontSize: '15px' }}>
-        Explore the biodiversity of Bangladesh — {pagination.totalRecords || 0} species catalogued.
-      </p>
+      <section className="page-hero">
+        <h1>Browse Species</h1>
+        <p>Explore the biodiversity of Bangladesh — {pagination.totalRecords || 0} species catalogued.</p>
+      </section>
 
       {/* Filters */}
       <div className="filters-bar" id="species-filters">
@@ -365,7 +382,7 @@ export default function SpeciesListPage() {
         <>
           <div className="species-grid">
             {species.map((sp, i) => (
-              <SpeciesCard key={sp.id} species={sp} index={i} />
+              <SpeciesCard key={sp.id} species={sp} index={i} eagerImage={shouldRestoreScroll} />
             ))}
           </div>
 

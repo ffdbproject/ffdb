@@ -9,7 +9,7 @@
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)](https://react.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 
-[Live Site](https://ffdb.bd) · [API Docs](https://ffdb.bd/api-docs) · [Public Data Dump](https://ffdb.bd/api/public/data-dump?format=csv) · [Contribute Data](https://ffdb.bd/contribute) · [Report Bug](https://github.com/ffdbproject/ffdb/issues)
+[Live Site](https://ffdb.bd) · [API Docs](https://ffdb.bd/api-docs) · [Public Data Dump](https://ffdb.bd/api/public/data-dump?format=json) · [Contribute Data](https://ffdb.bd/contribute) · [Report Bug](https://github.com/ffdbproject/ffdb/issues)
 
 </div>
 
@@ -24,11 +24,12 @@ The **Flora and Fauna Database of Bangladesh (FFDB)** is an authoritative, commu
 ## Key Features
 
 - **Comprehensive Catalog** — Browse, search, and filter species of flora and fauna found in Bangladesh.
-- **Bilingual Support** — Primary English, Bengali (বাংলা), and binomial scientific names for all species.
+- **Bilingual Support** — Primary English, Bangla (বাংলা), and binomial scientific names for all species.
 - **IUCN Conservation Status** — Global and Bangladesh national IUCN threat categories (EX, EW, RE, CR, EN, VU, NT, LC, DD, NE) with color-coded badges.
 - **Taxonomic Classification** — Complete scientific taxonomy hierarchy (Kingdom → Phylum → Class → Order → Family → Genus) with taxonomic authority details.
 - **Interactive Geospatial Maps** — Leaflet-powered coordinates and habitat mapping for each species.
-- **Rich Media & Galleries** — Multiple images per species with attribution, image credits, zoomable lightbox, and touch swipe gestures.
+- **Rich Media & Galleries** — Multiple images per species with attribution, image credits, zoomable lightbox with touch gestures, smooth two-layer crossfade transitions, and dynamic aspect-ratio rendering.
+- **Specimen Sex Identification** — Optional male/female tagging per image with monochrome SVG indicator overlays on thumbnails, gallery cards, and lightbox — ideal for sexually dimorphic species.
 - **Multi-Source Cross References** — Direct integrations and links to Wikipedia, IUCN Red List, GBIF, Plants of the World Online (POWO), BOLD Systems, World Flora Online (WFO), EOL, and iNaturalist.
 - **Automated Data Enrichment** — Fast one-click data enrichment pulling descriptions, taxonomy, and images from Wikipedia and GBIF APIs.
 - **Public REST API & Open Data Dumps** — Clean JSON endpoints with interactive documentation (`/api-docs`) and bulk data dumps (`/api/public/data-dump?format=json|csv`) for scientific research.
@@ -36,7 +37,7 @@ The **Flora and Fauna Database of Bangladesh (FFDB)** is an authoritative, commu
 - **Role-Based Admin & Contributor Portal** — Secure JWT authentication with token rotation, slide-out drawer quick editing, draft/pending previews, and bulk actions.
 - **Database Import & Export** — Full database backup and restoration via JSON, CSV, and XLSX formats.
 - **SEO & Social Sharing** — Bot prerendering middleware, dynamic JSON-LD structured data (`Taxon`, `Article`, `BreadcrumbList`), Open Graph, Twitter Cards, dynamic XML sitemaps, and robots.txt.
-- **Modern Responsive Design** — Dark/light theme support, accessible design tokens, custom SVG icons, and responsive mobile navigation.
+- **Modern Responsive Design** — Dark/light theme support, accessible design tokens, custom SVG icons, responsive mobile navigation, and smooth image transitions across all devices including iOS Safari.
 
 ---
 
@@ -80,11 +81,11 @@ ffdb/
 │   ├── public/              # Static icons, logos, manifests, and fallbacks
 │   ├── src/
 │   │   ├── assets/          # Static component assets
-│   │   ├── components/      # Reusable UI components (Navbar, Footer, SpeciesCard, ThemeToggle, etc.)
+│   │   ├── components/      # Reusable UI (Navbar, Footer, SpeciesCard, SafeImage, SexIcon, AdminHeader, etc.)
 │   │   ├── pages/           # Route views (Home, Browse, Detail, Admin, Team, Reports, Docs)
 │   │   ├── services/        # Frontend API client
 │   │   ├── styles/          # Design tokens, components, and page stylesheets
-│   │   ├── utils/           # Frontend utilities and route preloading
+│   │   ├── utils/           # Frontend utilities (route preloading, image sex helpers)
 │   │   ├── App.jsx          # Root component with routing
 │   │   ├── index.css        # Global styles
 │   │   └── main.jsx         # React DOM mounting
@@ -127,7 +128,13 @@ createdb ffdb
 psql -d ffdb -f backend/src/db/schema.sql
 ```
 
-*(Optional)* If you have an existing database, run any required migration files located in `backend/src/db/`.
+If you have an existing database, run any required migration files located in `backend/src/db/`:
+
+```bash
+# Run migrations (run each one that hasn't been applied yet)
+psql -d ffdb -f backend/src/db/migration_add_image_credit.sql
+psql -d ffdb -f backend/src/db/migration_add_image_sex.sql
+```
 
 ### 3. Configure Environment Variables
 
@@ -232,9 +239,9 @@ Interactive documentation is available at `/api-docs`.
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
 | `GET` | `/api/species` | Public | List published species (filters: category, status, origin, pagination) |
-| `GET` | `/api/species/:id` | Public | Get single species by `public_id` or internal ID |
+| `GET` | `/api/species/:id` | Public | Get single species by `public_id` or internal ID (images include `sex` field) |
 | `POST` | `/api/species/contribute` | Public | Community submission (rate limited, saved as draft) |
-| `GET` | `/api/search?q=tiger` | Public | Omni-search across scientific, English, and Bengali names |
+| `GET` | `/api/search?q=tiger` | Public | Omni-search across scientific, English, and Bangla names |
 | `GET` | `/api/public/data-dump` | Public | Bulk export of published dataset (`format=json` or `format=csv`) |
 | `GET` | `/api/team` | Public | List active team members |
 | `POST` | `/api/reports` | Public | Submit a problem or feedback report |
@@ -243,6 +250,34 @@ Interactive documentation is available at `/api-docs`.
 | `GET` | `/api/admin/database/export` | Admin | Full database export (`format=json\|csv\|xlsx`) |
 | `POST` | `/api/admin/database/import` | Admin | Bulk database import |
 | `POST` | `/api/admin/enrich/:id` | Protected | Auto-enrich species with Wikipedia and GBIF data |
+| `POST` | `/api/species/:id/upload` | Protected | Upload species image (supports `image_credit` and `sex`: male, female, both) |
+
+---
+
+## Image Sex Identification
+
+FFDB supports optional male/female tagging on a per-image basis — useful for sexually dimorphic fauna (birds, butterflies, spiders, etc.) and dioecious flora.
+
+**Supported values:** `male`, `female`, `both` (or `null` for unspecified).
+
+### Database
+
+The `images` table includes a nullable `sex VARCHAR(20)` column. Run the migration if upgrading from an earlier version:
+
+```bash
+psql -d ffdb -f backend/src/db/migration_add_image_sex.sql
+```
+
+### Admin UI
+
+- **Featured Image Sex** dropdown on the add/edit species form.
+- **Additional Image Sex** textarea (one per line, matching additional image URLs line-by-line).
+
+### Public Display
+
+- Monochrome SVG icon overlay at **bottom-right** of the main image, gallery cards, and lightbox.
+- Compact icon badge on thumbnail strip buttons.
+- Untagged images show no indicator.
 
 ---
 

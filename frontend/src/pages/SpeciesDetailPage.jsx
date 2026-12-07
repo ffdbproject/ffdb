@@ -24,6 +24,7 @@ import { speciesAPI, resolveAssetUrl, authAPI } from '../services/api';
 import SafeImage from '../components/SafeImage';
 import SexIcon from '../components/SexIcon';
 import { getImageSexMeta } from '../utils/imageSex';
+import { parseVideoSource, isSafeAudioUrl } from '../utils/mediaUrl';
 
 // Leaflet imports
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
@@ -184,6 +185,102 @@ const ExternalLinkItem = ({ platform, url }) => {
   );
 };
 
+function toWikimediaWidthUrl(rawUrl, width = 960) {
+  if (!rawUrl || (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://'))) {
+    return rawUrl || '';
+  }
+  const httpsUrl = rawUrl.replace(/^http:\/\//i, 'https://');
+  if (!httpsUrl.includes('wikimedia.org')) return httpsUrl;
+  const cleanUrl = httpsUrl.split('?')[0];
+  if (cleanUrl.includes('/thumb/')) {
+    return cleanUrl.replace(/\/\d+px-([^/]+)$/i, `/${width}px-$1`);
+  }
+  const match = cleanUrl.match(
+    /^https:\/\/upload\.wikimedia\.org\/wikipedia\/([^/]+)\/([a-f0-9]\/[a-f0-9]{2})\/([^/]+)$/i
+  );
+  if (match && !/\.(svg|gif)$/i.test(match[3])) {
+    return `https://upload.wikimedia.org/wikipedia/${match[1]}/thumb/${match[2]}/${match[3]}/${width}px-${match[3]}`;
+  }
+  return cleanUrl;
+}
+
+function ProgressiveGalleryImage({ img, scientificName, alt }) {
+  const [highLoaded, setHighLoaded] = useState(false);
+  const [highFailed, setHighFailed] = useState(false);
+  const highResRef = useRef(null);
+  const lowResUrl = img.thumbnail_url || img.image_url || '';
+  const highResUrl = img.image_url ? (toWikimediaWidthUrl(img.image_url, 960) || img.image_url) : '';
+  const hasDistinctHighRes = Boolean(highResUrl && lowResUrl && highResUrl !== lowResUrl);
+
+  useEffect(() => {
+    setHighLoaded(false);
+    setHighFailed(false);
+  }, [lowResUrl, highResUrl]);
+
+  useEffect(() => {
+    const el = highResRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setHighLoaded(true);
+    }
+  }, [highResUrl]);
+
+  return (
+    <div
+      style={{
+        position: 'relative',
+        width: '100%',
+        aspectRatio: '4 / 3',
+        overflow: 'hidden',
+        background: 'var(--bg-secondary)',
+      }}
+    >
+      <SafeImage
+        src={lowResUrl}
+        imageName={scientificName}
+        alt={alt}
+        skipProxy
+        loading="eager"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        style={{
+          position: 'absolute',
+          inset: 0,
+          zIndex: 1,
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          display: 'block',
+        }}
+      />
+      {hasDistinctHighRes && !highFailed && (
+        <SafeImage
+          ref={highResRef}
+          src={highResUrl}
+          imageName={scientificName}
+          alt=""
+          aria-hidden="true"
+          loading="eager"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onLoad={() => setHighLoaded(true)}
+          onError={() => setHighFailed(true)}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 2,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            display: 'block',
+            opacity: highLoaded ? 1 : 0,
+            transition: 'opacity 0.25s ease',
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 export default function SpeciesDetailPage({ isPreview = false }) {
   const { id } = useParams();
   const location = useLocation();
@@ -194,10 +291,15 @@ export default function SpeciesDetailPage({ isPreview = false }) {
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [prevImageIdx, setPrevImageIdx] = useState(null);
   const [activeImgLoaded, setActiveImgLoaded] = useState(false);
+  const [highResLoaded, setHighResLoaded] = useState(false);
+  const [highResFailed, setHighResFailed] = useState(false);
   // Stage aspect-ratio, derived from each image's real naturalWidth/naturalHeight.
   // Starts null so the stage has no reserved height; first onLoad sets it.
   const [stageRatio, setStageRatio] = useState(null);
   const [lightboxImageIdx, setLightboxImageIdx] = useState(null);
+  const [lightboxHighLoaded, setLightboxHighLoaded] = useState(false);
+  const [lightboxHighFailed, setLightboxHighFailed] = useState(false);
+  const [videoModalOpen, setVideoModalOpen] = useState(false);
   const [lightboxScale, setLightboxScale] = useState(1);
   const [lightboxPan, setLightboxPan] = useState({ x: 0, y: 0 });
   const [lightboxDragging, setLightboxDragging] = useState(false);
@@ -214,6 +316,17 @@ export default function SpeciesDetailPage({ isPreview = false }) {
   const lightboxImageRef = useRef(null);
   // Drag-to-pan state
   const lightboxDragRef = useRef({ dragging: false, startX: 0, startY: 0, startPanX: 0, startPanY: 0 });
+  const prevClearTimerRef = useRef(null);
+  const preloadedUrlsRef = useRef(new Set());
+
+  const clearPrevTimer = useCallback(() => {
+    if (prevClearTimerRef.current) {
+      clearTimeout(prevClearTimerRef.current);
+      prevClearTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearPrevTimer(), [clearPrevTimer]);
 
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -271,10 +384,15 @@ export default function SpeciesDetailPage({ isPreview = false }) {
       setLoading(true);
       setError(null);
       // Reset image gallery state whenever the species changes
+      clearPrevTimer();
+      preloadedUrlsRef.current.clear();
       setActiveImageIdx(0);
       setPrevImageIdx(null);
       setActiveImgLoaded(false);
+      setHighResLoaded(false);
+      setHighResFailed(false);
       setStageRatio(null);
+      setVideoModalOpen(false);
       try {
         const res = isPreviewMode ? await speciesAPI.getPreview(id) : await speciesAPI.getById(id);
         setSpecies(res.data);
@@ -316,13 +434,13 @@ export default function SpeciesDetailPage({ isPreview = false }) {
 
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
-        setLightboxImageIdx(null);
+        closeLightbox();
       }
       if (event.key === 'ArrowRight' && images.length > 1) {
-        setLightboxImageIdx((current) => (current === null ? 0 : (current + 1) % images.length));
+        goToLightboxImage(lightboxImageIdx + 1);
       }
       if (event.key === 'ArrowLeft' && images.length > 1) {
-        setLightboxImageIdx((current) => (current === null ? 0 : (current - 1 + images.length) % images.length));
+        goToLightboxImage(lightboxImageIdx - 1);
       }
     };
 
@@ -335,6 +453,15 @@ export default function SpeciesDetailPage({ isPreview = false }) {
       document.body.style.overflow = previousOverflow;
     };
   }, [lightboxImageIdx, images.length]);
+
+  useEffect(() => {
+    if (!videoModalOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setVideoModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [videoModalOpen]);
 
   // Modal ESC key listener and body scroll lock
   useEffect(() => {
@@ -357,30 +484,48 @@ export default function SpeciesDetailPage({ isPreview = false }) {
   }, [showEditModal]);
 
   // Preload helper and activation (moved above early returns so hooks are stable)
-  const preloadImage = (url, cb) => {
+  const preloadImage = useCallback((url, cb) => {
     try {
       const resolved = resolveAssetUrl(url, species?.scientific_name);
+      if (!resolved) {
+        if (cb) cb();
+        return;
+      }
+      if (preloadedUrlsRef.current.has(resolved)) {
+        if (cb) cb();
+        return;
+      }
+      preloadedUrlsRef.current.add(resolved);
       const img = new window.Image();
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
       img.src = resolved;
       if (img.complete) {
         if (cb) cb();
         return;
       }
       img.onload = () => { if (cb) cb(); };
-      // If the preload fails, still fire the callback so the UI
-      // switches thumbnails instead of appearing unresponsive.
-      img.onerror = () => { if (cb) cb(); };
+      // If the preload fails, allow future retries and still fire callback
+      img.onerror = () => {
+        preloadedUrlsRef.current.delete(resolved);
+        if (cb) cb();
+      };
     } catch {
       if (cb) cb();
     }
-  };
+  }, [species?.scientific_name]);
 
   const preloadAndSetActive = (index) => {
     const target = images[index];
     if (!target || index === activeImageIdx) return;
+    // Cancel any pending timer from a previous switch so rapid clicks never
+    // clear the prev layer mid-transition.
+    clearPrevTimer();
     // Show old image (prev layer) while new image loads on top
     setPrevImageIdx(activeImageIdx);
     setActiveImgLoaded(false);
+    setHighResLoaded(false);
+    setHighResFailed(false);
     setActiveImageIdx(index);
   };
 
@@ -389,8 +534,17 @@ export default function SpeciesDetailPage({ isPreview = false }) {
     if (!target) return;
     setLightboxScale(1);
     setLightboxPan({ x: 0, y: 0 });
+    lightboxDragRef.current.dragging = false;
+    setLightboxDragging(false);
+    setLightboxHighLoaded(false);
+    setLightboxHighFailed(false);
     setLightboxImageIdx(index);
-    preloadImage(target.image_url);
+    if (images.length > 1) {
+      const nextIdx = (index + 1) % images.length;
+      const prevIdx = (index - 1 + images.length) % images.length;
+      if (images[nextIdx]?.image_url) preloadImage(images[nextIdx].image_url);
+      if (prevIdx !== nextIdx && images[prevIdx]?.image_url) preloadImage(images[prevIdx].image_url);
+    }
   };
 
   const closeLightbox = () => {
@@ -520,15 +674,15 @@ export default function SpeciesDetailPage({ isPreview = false }) {
     }
   };
 
-  // Preload adjacent images when active changes
+  // Preload adjacent images when active changes (active itself is already rendered)
   useEffect(() => {
-    if (!images || images.length === 0) return;
+    if (!images || images.length <= 1) return;
     const idx = activeImageIdx;
-    const toPreload = [idx, idx + 1, idx - 1]
+    const toPreload = [idx + 1, idx - 1]
       .map(i => (i >= 0 && i < images.length) ? images[i].image_url : null)
       .filter(Boolean);
     toPreload.forEach((u) => preloadImage(u));
-  }, [activeImageIdx, images]);
+  }, [activeImageIdx, images, preloadImage]);
 
   if (loading) {
     return (
@@ -610,7 +764,16 @@ export default function SpeciesDetailPage({ isPreview = false }) {
   const taxonomy = species.taxonomy || {};
   const coords = species.location_coordinates || [];
   const primaryImage = images.length > 0 ? images[activeImageIdx] || images[0] : null;
+  const lowResStageUrl = primaryImage ? (primaryImage.thumbnail_url || primaryImage.image_url || '') : '';
+  const candidateHighResUrl = primaryImage?.image_url
+    ? (toWikimediaWidthUrl(primaryImage.image_url, 960) || primaryImage.image_url)
+    : '';
+  const hasDistinctHighRes = Boolean(
+    candidateHighResUrl && lowResStageUrl && candidateHighResUrl !== lowResStageUrl
+  );
   const primarySexMeta = getImageSexMeta(primaryImage?.sex);
+  const parsedVideo = parseVideoSource(species.video_url);
+  const hasAudio = isSafeAudioUrl(species.audio_url);
   const fallbackImageUrl = `${siteOrigin}/og-fallback.png`;
 
   // Calculate map center from coordinates
@@ -644,12 +807,13 @@ export default function SpeciesDetailPage({ isPreview = false }) {
   if (primaryImage && primaryImage.image_url) {
     const rawUrl = primaryImage.image_url;
     if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) {
-      directImageUrl = rawUrl.replace(/^http:\/\//, 'https://');
+      directImageUrl = toWikimediaWidthUrl(rawUrl, 960);
     } else {
       directImageUrl = rawUrl.startsWith('/') ? `${siteOrigin}${rawUrl}` : `${siteOrigin}/${rawUrl}`;
     }
   }
   const socialImageUrl = directImageUrl || fallbackImageUrl;
+  const isFallbackSocialImage = !directImageUrl;
   
   // JSON-LD Structured Data — Taxon schema for flora/fauna
   const jsonLd = {
@@ -780,17 +944,23 @@ export default function SpeciesDetailPage({ isPreview = false }) {
     >
       <button
         type="button"
-        onClick={closeLightbox}
+        onClick={(e) => {
+          e.stopPropagation();
+          closeLightbox();
+        }}
+        onMouseDown={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
         aria-label="Close gallery viewer"
         style={{
           position: 'absolute',
           top: '16px',
           right: '16px',
+          zIndex: 10,
           width: '42px',
           height: '42px',
           borderRadius: '999px',
           border: 'none',
-          background: 'rgba(255,255,255,0.14)',
+          background: 'rgba(255,255,255,0.16)',
           color: '#fff',
           fontSize: '22px',
           lineHeight: 1,
@@ -807,17 +977,20 @@ export default function SpeciesDetailPage({ isPreview = false }) {
             e.stopPropagation();
             goToLightboxImage(lightboxImageIdx - 1);
           }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
           aria-label="Previous image"
           style={{
             position: 'absolute',
             left: '16px',
             top: '50%',
             transform: 'translateY(-50%)',
+            zIndex: 10,
             width: '44px',
             height: '44px',
             borderRadius: '999px',
             border: 'none',
-            background: 'rgba(255,255,255,0.14)',
+            background: 'rgba(255,255,255,0.16)',
             color: '#fff',
             fontSize: '24px',
             cursor: 'pointer',
@@ -830,6 +1003,8 @@ export default function SpeciesDetailPage({ isPreview = false }) {
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
+          position: 'relative',
+          zIndex: 2,
           maxWidth: 'min(1200px, 100%)',
           maxHeight: '100%',
           display: 'flex',
@@ -839,15 +1014,12 @@ export default function SpeciesDetailPage({ isPreview = false }) {
           touchAction: 'none',
         }}
       >
-        <SafeImage
-          ref={lightboxImageRef}
-          src={images[lightboxImageIdx].image_url}
-          imageName={species.scientific_name}
-          alt={`Full size photo ${lightboxImageIdx + 1} of ${displayName}`}
-          draggable={false}
-          loading="eager"
-          onMouseDown={handleLightboxMouseDown}
-          style={{
+        {(() => {
+          const lbImg = images[lightboxImageIdx];
+          const lbLowUrl = lbImg.thumbnail_url || lbImg.image_url || '';
+          const lbHighUrl = lbImg.image_url ? (toWikimediaWidthUrl(lbImg.image_url, 960) || lbImg.image_url) : '';
+          const hasLbDistinctHigh = Boolean(lbHighUrl && lbLowUrl && lbHighUrl !== lbLowUrl);
+          const sharedTransformStyle = {
             maxWidth: '100%',
             maxHeight: '78vh',
             objectFit: 'contain',
@@ -859,13 +1031,64 @@ export default function SpeciesDetailPage({ isPreview = false }) {
             transition: lightboxDragging ? 'none' : 'transform 80ms linear',
             cursor: lightboxScale > 1 ? (lightboxDragging ? 'grabbing' : 'grab') : 'default',
             userSelect: 'none',
-          }}
-          referrerPolicy="no-referrer"
-        />
+          };
+
+          return (
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <SafeImage
+                key={`lb-low-${lightboxImageIdx}`}
+                ref={!hasLbDistinctHigh || lightboxHighFailed ? lightboxImageRef : undefined}
+                src={lbLowUrl}
+                imageName={species.scientific_name}
+                skipProxy
+                alt={`Full size photo ${lightboxImageIdx + 1} of ${displayName}`}
+                draggable={false}
+                loading="eager"
+                decoding="async"
+                onMouseDown={handleLightboxMouseDown}
+                style={sharedTransformStyle}
+                referrerPolicy="no-referrer"
+              />
+              {hasLbDistinctHigh && !lightboxHighFailed && (
+                <SafeImage
+                  key={`lb-high-${lightboxImageIdx}`}
+                  ref={lightboxImageRef}
+                  src={lbHighUrl}
+                  imageName={species.scientific_name}
+                  alt={`Full size photo ${lightboxImageIdx + 1} of ${displayName}`}
+                  draggable={false}
+                  loading="eager"
+                  decoding="async"
+                  onMouseDown={handleLightboxMouseDown}
+                  onLoad={() => setLightboxHighLoaded(true)}
+                  onError={() => setLightboxHighFailed(true)}
+                  style={{
+                    ...sharedTransformStyle,
+                    position: 'absolute',
+                    inset: 0,
+                    width: '100%',
+                    height: '100%',
+                    margin: 'auto',
+                    opacity: lightboxHighLoaded ? 1 : 0,
+                    transition: lightboxDragging
+                      ? 'opacity 0.2s ease'
+                      : 'transform 80ms linear, opacity 0.2s ease',
+                  }}
+                  referrerPolicy="no-referrer"
+                />
+              )}
+            </div>
+          );
+        })()}
 
         <div style={{ color: '#fff', textAlign: 'center', maxWidth: '900px' }}>
           <div style={{ fontWeight: 700, marginBottom: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <span>{displayName}</span>
+            {images.length > 1 && (
+              <span style={{ fontSize: '12px', fontWeight: 500, opacity: 0.72 }}>
+                ({lightboxImageIdx + 1} / {images.length})
+              </span>
+            )}
             {(() => {
               const lbSexMeta = getImageSexMeta(images[lightboxImageIdx]?.sex);
               return lbSexMeta ? (
@@ -889,17 +1112,20 @@ export default function SpeciesDetailPage({ isPreview = false }) {
             e.stopPropagation();
             goToLightboxImage(lightboxImageIdx + 1);
           }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
           aria-label="Next image"
           style={{
             position: 'absolute',
             right: '16px',
             top: '50%',
             transform: 'translateY(-50%)',
+            zIndex: 10,
             width: '44px',
             height: '44px',
             borderRadius: '999px',
             border: 'none',
-            background: 'rgba(255,255,255,0.14)',
+            background: 'rgba(255,255,255,0.16)',
             color: '#fff',
             fontSize: '24px',
             cursor: 'pointer',
@@ -912,8 +1138,46 @@ export default function SpeciesDetailPage({ isPreview = false }) {
     document.body
   ) : null;
 
+  const videoModalMarkup = videoModalOpen && parsedVideo ? createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Video of ${displayName}`}
+      onClick={() => setVideoModalOpen(false)}
+      className="video-modal-backdrop"
+    >
+      <div className="video-modal-card" onClick={(e) => e.stopPropagation()}>
+        <div className="video-modal-header">
+          <span className="video-modal-title">Video of {displayName}</span>
+          <button
+            type="button"
+            className="video-modal-close"
+            onClick={() => setVideoModalOpen(false)}
+            aria-label="Close video player"
+          >
+            ✕
+          </button>
+        </div>
+        <div className="video-modal-player">
+          {parsedVideo.kind === 'iframe' ? (
+            <iframe
+              src={parsedVideo.src}
+              title={`Video of ${displayName}`}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+            />
+          ) : (
+            <video src={parsedVideo.src} controls autoPlay playsInline />
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body
+  ) : null;
+
   return (
     <div className="page-enter container species-detail" id="species-detail-page">
+      {videoModalMarkup}
       <Helmet>
         <title>{pageTitle}</title>
         <meta name="description" content={pageDescription} />
@@ -926,15 +1190,15 @@ export default function SpeciesDetailPage({ isPreview = false }) {
         <meta property="og:site_name" content="FFDB" />
         <meta property="og:image" content={socialImageUrl} />
         <meta property="og:image:alt" content={displayName} />
-        <meta property="og:image:width" content="1200" />
-        <meta property="og:image:height" content="630" />
+        {isFallbackSocialImage && <meta property="og:image:width" content="1200" />}
+        {isFallbackSocialImage && <meta property="og:image:height" content="630" />}
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={socialTitle} />
         <meta name="twitter:description" content={pageDescription} />
         <meta name="twitter:image" content={socialImageUrl} />
         <meta name="twitter:image:alt" content={displayName} />
-        <meta name="twitter:image:width" content="1024" />
-        <meta name="twitter:image:height" content="512" />
+        {isFallbackSocialImage && <meta name="twitter:image:width" content="1024" />}
+        {isFallbackSocialImage && <meta name="twitter:image:height" content="512" />}
         <link rel="canonical" href={canonicalUrl} />
         <script type="application/ld+json">{JSON.stringify(pageJsonLd)}</script>
         <script type="application/ld+json">{JSON.stringify(organizationJsonLd)}</script>
@@ -1071,8 +1335,9 @@ export default function SpeciesDetailPage({ isPreview = false }) {
               {prevImageIdx !== null && images[prevImageIdx] && (
                 <SafeImage
                   key={`prev-${prevImageIdx}`}
-                  src={images[prevImageIdx].image_url}
+                  src={images[prevImageIdx].thumbnail_url || images[prevImageIdx].image_url}
                   imageName={species.scientific_name}
+                  skipProxy
                   alt=""
                   aria-hidden="true"
                   loading="eager"
@@ -1081,11 +1346,12 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                   referrerPolicy="no-referrer"
                 />
               )}
-              {/* Active layer: fades in once loaded (.loaded toggles opacity 0→1) */}
+              {/* Active low-res layer: loads directly (reusing card cache) for instant display */}
               <SafeImage
                 key={`active-${activeImageIdx}`}
-                src={primaryImage.image_url}
+                src={lowResStageUrl}
                 imageName={species.scientific_name}
+                skipProxy
                 alt={`Photo of ${displayName}`}
                 loading="eager"
                 decoding="async"
@@ -1100,15 +1366,41 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                     setStageRatio(`${naturalWidth} / ${naturalHeight}`);
                   }
                   setActiveImgLoaded(true);
-                  // Once new image is fully visible, drop the prev layer
-                  setTimeout(() => setPrevImageIdx(null), 300);
+                  // Once new image has faded in, drop the prev layer
+                  clearPrevTimer();
+                  prevClearTimerRef.current = setTimeout(() => {
+                    prevClearTimerRef.current = null;
+                    setPrevImageIdx(null);
+                  }, 250);
                 }}
                 onError={() => {
                   // If new image fails, still clear opacity so something shows
                   setActiveImgLoaded(true);
-                  setTimeout(() => setPrevImageIdx(null), 300);
+                  clearPrevTimer();
+                  prevClearTimerRef.current = setTimeout(() => {
+                    prevClearTimerRef.current = null;
+                    setPrevImageIdx(null);
+                  }, 250);
                 }}
               />
+              {/* Background high-res layer: loads 960px/full via proxy and fades in on top */}
+              {hasDistinctHighRes && !highResFailed && (
+                <SafeImage
+                  key={`high-${activeImageIdx}`}
+                  src={candidateHighResUrl}
+                  imageName={species.scientific_name}
+                  alt={`Photo of ${displayName}`}
+                  loading="eager"
+                  decoding="async"
+                  className={`sd-img-high${highResLoaded ? ' loaded' : ''}`}
+                  referrerPolicy="no-referrer"
+                  onLoad={() => setHighResLoaded(true)}
+                  onError={() => setHighResFailed(true)}
+                />
+              )}
+              {prevImageIdx !== null && !activeImgLoaded && (
+                <span className="sd-stage-loading" aria-hidden="true" />
+              )}
               {primarySexMeta && (
                 <span
                   className="image-sex-overlay"
@@ -1117,6 +1409,19 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                 >
                   <SexIcon sex={primarySexMeta.value} size={15} />
                 </span>
+              )}
+              {parsedVideo && (
+                <button
+                  type="button"
+                  className="video-play-overlay"
+                  onClick={() => setVideoModalOpen(true)}
+                  title="Watch species video"
+                  aria-label={`Play video of ${displayName}`}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M8 5.14v14l11-7-11-7z" />
+                  </svg>
+                </button>
               )}
             </div>
           ) : (
@@ -1193,15 +1498,32 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                     src={img.thumbnail_url || img.image_url}
                     imageName={species.scientific_name}
                     alt={`Thumbnail ${i + 1} of ${displayName}`}
+                    skipProxy
                     width={82}
                     height={46}
                     loading="eager"
+                    decoding="async"
                     style={{ width: '100%', height: '46px', objectFit: 'cover', display: 'block' }}
                     referrerPolicy="no-referrer"
                   />
                 </button>
                 );
               })}
+            </div>
+          )}
+
+          {/* Animal Sound / Audio player */}
+          {hasAudio && (
+            <div className="species-audio-card">
+              <audio
+                controls
+                preload="none"
+                src={species.audio_url}
+                style={{ width: '100%', height: '36px' }}
+              />
+              {species.audio_credit && (
+                <div className="species-audio-credit">Audio credit: {species.audio_credit}</div>
+              )}
             </div>
           )}
         </div>
@@ -1546,15 +1868,10 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                   }}
                 >
                   <div style={{ position: 'relative' }}>
-                    <SafeImage
-                      src={img.image_url}
-                      imageName={species.scientific_name}
+                    <ProgressiveGalleryImage
+                      img={img}
+                      scientificName={species.scientific_name}
                       alt={`Gallery photo ${i + 1} of ${displayName}`}
-                      width={800}
-                      height={600}
-                      style={{ width: '100%', height: 'auto', objectFit: 'cover', display: 'block' }}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
                     />
                     {gallerySexMeta && (
                       <span

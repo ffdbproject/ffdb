@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useNavigate } from 'react-router-dom';
-import '../styles/pages/report-problem.css';
 
 function ReportProblemPage() {
   const siteOrigin = typeof window !== 'undefined' ? window.location.origin : '';
@@ -110,83 +109,107 @@ function ReportProblemPage() {
           <p>Help us improve the database by reporting any issues you encounter.</p>
         </section>
 
-        <div className="report-form-wrapper">
-          {success ? (
-            <div className="success-message">
-              <div className="success-icon">✓</div>
-              <h2>Thank You!</h2>
-              <p>We appreciate your feedback and will review your report shortly.</p>
-              <p className="success-subtext">Redirecting to home...</p>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="report-form">
-              {error && <div className="error-message">{error}</div>}
+        {success ? (
+          <div style={{
+            maxWidth: '520px',
+            margin: '0 auto',
+            textAlign: 'center',
+            padding: '60px 30px',
+            background: 'var(--bg-card)',
+            border: '1px solid var(--border-color)',
+            borderRadius: 'var(--radius)',
+          }}>
+            <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '10px' }}>Thank You!</h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '15px', lineHeight: 1.7, marginBottom: '12px' }}>
+              We appreciate your feedback and will review your report shortly.
+            </p>
+            <p style={{ color: 'var(--text-muted)', fontSize: '13px' }}>Redirecting to home...</p>
+          </div>
+        ) : (
+          <>
+            {error && (
+              <div style={{
+                background: 'rgba(220,53,69,0.08)',
+                border: '1px solid rgba(220,53,69,0.2)',
+                borderRadius: 'var(--radius-sm)',
+                padding: '12px 16px',
+                fontSize: '13px',
+                color: '#dc3545',
+                marginBottom: '20px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}>
+                {error}
+              </div>
+            )}
 
-              <div className="form-section">
-                <h2 className="form-section-title">Report Details</h2>
-
-                <div className="form-group">
-                  <label htmlFor="title">Problem Title <span className="required">*</span></label>
-                  <input
-                    type="text"
-                    id="title"
-                    name="title"
-                    value={formData.title}
-                    onChange={handleChange}
-                    placeholder="e.g., Image not loading, Incorrect information"
-                    required
-                    maxLength="255"
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label htmlFor="description">Description <span className="required">*</span></label>
-                  <textarea
-                    id="description"
-                    name="description"
-                    value={formData.description}
-                    onChange={handleChange}
-                    placeholder="Please describe the problem in detail. Include what you were doing and what went wrong."
-                    required
-                    rows="6"
-                    maxLength="5000"
-                  />
-                  <small className="char-count">{formData.description.length}/5000</small>
-                </div>
+            <form className="admin-form" onSubmit={handleSubmit} style={{ maxWidth: '100%' }}>
+              <div className="form-group">
+                <label htmlFor="title">Problem Title *</label>
+                <input
+                  type="text"
+                  id="title"
+                  name="title"
+                  className="form-control"
+                  value={formData.title}
+                  onChange={handleChange}
+                  placeholder="e.g. Image not loading, Incorrect information"
+                  required
+                  maxLength="255"
+                />
               </div>
 
-              <div className="form-section">
-                <h2 className="form-section-title">Additional Information</h2>
+              <div className="form-group">
+                <label htmlFor="description">Description *</label>
+                <textarea
+                  id="description"
+                  name="description"
+                  className="form-control"
+                  value={formData.description}
+                  onChange={handleChange}
+                  placeholder="Please describe the problem in detail. Include what you were doing and what went wrong."
+                  required
+                  rows={5}
+                  maxLength="5000"
+                />
+                <small style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', textAlign: 'right', marginTop: '4px' }}>
+                  {formData.description.length}/5000
+                </small>
+              </div>
 
-                <div className="form-row">
-                  <div className="form-group">
-                    <label htmlFor="species_id">Related Species <span className="optional">(optional)</span></label>
-                    <input
-                      type="number"
-                      id="species_id"
-                      name="species_id"
-                      value={formData.species_id}
-                      onChange={handleChange}
-                      placeholder="e.g., 123"
-                      min="1"
-                    />
-                    <small className="form-hint">
-                      Enter the Species ID if the problem is related to a specific species. You can find the ID at the end of the species page URL (e.g., in <code>ffdb.bd/species/18</code>, the ID is <strong>18</strong>).
-                    </small>
-                  </div>
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="species_id">Related Species</label>
+                  <input
+                    type="number"
+                    id="species_id"
+                    name="species_id"
+                    className="form-control"
+                    value={formData.species_id}
+                    onChange={handleChange}
+                    placeholder="e.g. 123"
+                    min="1"
+                  />
+                  <small style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', marginTop: '4px', lineHeight: 1.4 }}>
+                    Enter the Species ID from the end of the URL (e.g., in <code>ffdb.bd/species/18</code>, the ID is <strong>18</strong>).
+                  </small>
+                </div>
 
-                  <div className="form-group">
-                    <label htmlFor="email">Your Email <span className="optional">(optional)</span></label>
-                    <input
-                      type="email"
-                      id="email"
-                      name="email"
-                      value={formData.email}
-                      onChange={handleChange}
-                      placeholder="your.email@example.com"
-                    />
-                    <small className="form-hint">We may contact you if we need more details</small>
-                  </div>
+                <div className="form-group">
+                  <label htmlFor="email">Your Email</label>
+                  <input
+                    type="email"
+                    id="email"
+                    name="email"
+                    className="form-control"
+                    value={formData.email}
+                    onChange={handleChange}
+                    placeholder="your.email@example.com"
+                  />
+                  <small style={{ color: 'var(--text-muted)', fontSize: '11px', display: 'block', marginTop: '4px', lineHeight: 1.4 }}>
+                    We may contact you if we need more details.
+                  </small>
                 </div>
               </div>
 
@@ -194,12 +217,13 @@ function ReportProblemPage() {
                 type="submit"
                 className="btn btn-primary"
                 disabled={loading}
+                style={{ width: '100%', padding: '14px', fontSize: '15px', marginTop: '8px' }}
               >
                 {loading ? 'Submitting...' : 'Submit Report'}
               </button>
             </form>
-          )}
-        </div>
+          </>
+        )}
       </div>
     </div>
   );

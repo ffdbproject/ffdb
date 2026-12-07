@@ -312,24 +312,24 @@
     padding: 24px;
   }
 
-  .form-row {
+  #report-problem-page .form-row {
     grid-template-columns: 1fr;
-    gap: 0;
+    gap: 16px;
   }
 
-  .form-section {
+  #report-problem-page .form-section {
     margin-bottom: 24px;
   }
 
-  .form-group {
+  #report-problem-page .form-group {
     margin-bottom: 16px;
   }
 
-  .form-section-title {
+  #report-problem-page .form-section-title {
     font-size: 16px;
   }
 
-  .btn {
+  #report-problem-page .btn {
     padding: 12px 24px;
     font-size: 14px;
   }

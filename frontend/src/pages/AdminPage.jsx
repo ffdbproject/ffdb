@@ -63,6 +63,9 @@ const EMPTY_FORM = {
   additional_image_urls: '',
   additional_image_credits: '',
   additional_image_sexes: '',
+  video_url: '',
+  audio_url: '',
+  audio_credit: '',
   status: 'published',
   taxonomy: { kingdom: '', phylum: '', class: '', order: '', family: '', genus: '', taxonomic_authority: '', authority_year: '' },
 };
@@ -418,6 +421,9 @@ function SpeciesManagerTab({ userRole = 'admin' }) {
         additional_image_urls: additionalImages.map((img) => img.image_url).join('\n'),
         additional_image_credits: additionalImages.map((img) => img.image_credit || '').join('\n'),
         additional_image_sexes: additionalImages.map((img) => img.sex || '').join('\n'),
+        video_url: s.video_url || '',
+        audio_url: s.audio_url || '',
+        audio_credit: s.audio_credit || '',
         status: s.status || 'draft',
         taxonomy: {
           kingdom: s.taxonomy?.kingdom || '',
@@ -534,6 +540,9 @@ function SpeciesManagerTab({ userRole = 'admin' }) {
       references: formData.references,
       external_links: formData.external_links,
       location_coordinates: formData.location_coordinates,
+      video_url: (formData.video_url || '').trim() || null,
+      audio_url: (formData.audio_url || '').trim() || null,
+      audio_credit: (formData.audio_credit || '').trim() || null,
       status: formData.status,
       taxonomy: formData.taxonomy,
       images,
@@ -787,7 +796,9 @@ function SpeciesManagerTab({ userRole = 'admin' }) {
                               const addedImages = res.data?.images_added ?? 0;
                               const addedCoords = res.data?.coords_added ?? 0;
                               const addedRefs = res.data?.references_added ? ', +references' : '';
-                              showToast(`Enriched: +${addedImages} images, +${addedCoords} coords${addedRefs}`, 'success');
+                              const addedAudio = res.data?.audio_added ? ', +audio' : '';
+                              const addedVideo = res.data?.video_added ? ', +video' : '';
+                              showToast(`Enriched: +${addedImages} images, +${addedCoords} coords${addedRefs}${addedAudio}${addedVideo}`, 'success');
                               await fetchSpecies();
                               // Auto-open edit form to show enriched data with credits
                               setTimeout(() => openEdit(s.id), 300);
@@ -2015,9 +2026,10 @@ function SpeciesFormModal({ formData, setFormData, pendingImages, setPendingImag
     if (!window.confirm('Fetch external data for this species and populate missing fields?')) return;
     try {
       setEnriching(true);
-      await speciesAPI.enrich(editingId);
+      const enrichRes = await speciesAPI.enrich(editingId);
       const res = await speciesAPI.getPreview(editingId);
       const s = res.data || {};
+      const eData = enrichRes?.data || {};
       setFormData((prev) => {
         const newTaxonomy = { ...prev.taxonomy };
         if (s.taxonomy) {
@@ -2051,6 +2063,9 @@ function SpeciesFormModal({ formData, setFormData, pendingImages, setPendingImag
         additional_image_urls: additional.length ? additional.map((i) => i.image_url).join('\n') : prev.additional_image_urls,
         additional_image_credits: additional.length ? additional.map((i) => i.image_credit || '').join('\n') : prev.additional_image_credits,
         additional_image_sexes: additional.length ? additional.map((i) => i.sex || '').join('\n') : prev.additional_image_sexes,
+        video_url: prev.video_url || s.video_url || eData.video_url || '',
+        audio_url: prev.audio_url || s.audio_url || eData.audio_url || '',
+        audio_credit: prev.audio_credit || s.audio_credit || eData.audio_credit || '',
       }));
 
       try { window.dispatchEvent(new CustomEvent('ffdb:show-toast', { detail: { message: 'Enrichment applied', type: 'success' } })); } catch (e) {}
@@ -2466,6 +2481,42 @@ function SpeciesFormModal({ formData, setFormData, pendingImages, setPendingImag
                 {pendingImages.additional.length > 0 ? `${pendingImages.additional.length} file(s) selected` : 'Optional gallery images.'}
               </small>
             </div>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="form-video-url">Video URL</label>
+              <input
+                id="form-video-url"
+                type="url"
+                className="form-control"
+                value={formData.video_url || ''}
+                onChange={(e) => updateField('video_url', e.target.value)}
+                placeholder="https://www.youtube.com/watch?v=... or .mp4/.webm"
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="form-audio-url">Animal Sound / Audio URL</label>
+              <input
+                id="form-audio-url"
+                type="url"
+                className="form-control"
+                value={formData.audio_url || ''}
+                onChange={(e) => updateField('audio_url', e.target.value)}
+                placeholder="https://xeno-canto.org/... or .mp3/.ogg"
+              />
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="form-audio-credit">Audio Credit / Call Type</label>
+            <input
+              id="form-audio-credit"
+              className="form-control"
+              value={formData.audio_credit || ''}
+              onChange={(e) => updateField('audio_credit', e.target.value)}
+              placeholder="e.g. Song · Recordist · Xeno-canto"
+            />
           </div>
 
           {/* Taxonomy section */}

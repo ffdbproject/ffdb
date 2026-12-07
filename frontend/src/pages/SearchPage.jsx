@@ -13,15 +13,21 @@ export default function SearchPage() {
   const canonicalUrl = typeof window !== 'undefined'
     ? `${window.location.origin}${window.location.pathname}${window.location.search}`
     : `${siteOrigin}/search`;
+  const pageTitle = query ? `Search: "${query}" - FFDB` : 'Search Species - FFDB';
+  const pageDescription = query
+    ? `Search results for ${query} in the Flora and Fauna Database of Bangladesh.`
+    : 'Search species in the Flora and Fauna Database of Bangladesh.';
   const pageJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'WebPage',
-    name: query ? `Search: "${query}" - FFDB` : 'Search Species - FFDB',
+    name: pageTitle,
     url: canonicalUrl,
-    description: query
-      ? `Search results for ${query} in the Flora and Fauna Database of Bangladesh.`
-      : 'Search species in the Flora and Fauna Database of Bangladesh.',
+    description: pageDescription,
   };
+
+  useEffect(() => {
+    document.title = pageTitle;
+  }, [pageTitle]);
 
   const [results, setResults] = useState([]);
   const [pagination, setPagination] = useState({});
@@ -65,9 +71,11 @@ export default function SearchPage() {
   return (
     <div className="page-enter container" id="search-page" style={{ paddingTop: '40px', paddingBottom: '60px' }}>
       <Helmet>
-        <title>{query ? `Search: "${query}"` : 'Search Species'} - FFDB</title>
-        <meta name="description" content={`Search results for ${query} in the Flora and Fauna Database of Bangladesh.`} />
+        <title>{pageTitle}</title>
+        <meta name="description" content={pageDescription} />
         <meta name="robots" content="noindex, follow" />
+        <meta property="og:title" content={pageTitle} />
+        <meta property="og:description" content={pageDescription} />
         <meta property="og:site_name" content="FFDB" />
         <script type="application/ld+json">{JSON.stringify(pageJsonLd)}</script>
       </Helmet>

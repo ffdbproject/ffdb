@@ -5,7 +5,7 @@ const endpointGroups = [
     title: 'Public data',
     items: [
       { method: 'GET', path: '/api/health', summary: 'Health check' },
-      { method: 'GET', path: '/api/public/data-dump?format=json|csv', summary: 'Bulk download published species dataset with Bangla names, taxonomy authority, conservation assessments, years, images, references, and links' },
+      { method: 'GET', path: '/api/public/data-dump?format=json|csv|dwca', summary: 'Bulk download published species dataset (JSON, CSV, or Darwin Core Archive ZIP) with Bangla names, taxonomy authority, conservation assessments, images, audio, video, references, and links' },
       { method: 'GET', path: '/api/species', summary: 'List published species with pagination and filters' },
       { method: 'GET', path: '/api/species/:id', summary: 'Fetch a single species with taxonomy and images (including credit and optional specimen sex)' },
       { method: 'POST', path: '/api/species/contribute', summary: 'Public contribution endpoint (always stored as draft)' },
@@ -107,6 +107,9 @@ curl "${siteOrigin || 'https://your-domain.com'}/api/public/data-dump?format=jso
 # Bulk download complete dataset (CSV format)
 curl "${siteOrigin || 'https://your-domain.com'}/api/public/data-dump?format=csv" -o ffdb-dataset.csv
 
+# Bulk download Darwin Core Archive (DwCA ZIP)
+curl "${siteOrigin || 'https://your-domain.com'}/api/public/data-dump?format=dwca" -o ffdb-dwca.zip
+
 # List species (paginated)
 curl ${siteOrigin || 'https://your-domain.com'}/api/species?limit=5
 
@@ -161,11 +164,13 @@ curl ${siteOrigin || 'https://your-domain.com'}/api/search/suggest?q=pan`}</code
         </section>
 
         <section className="docs-card">
-          <h2>CSV columns</h2>
+          <h2>CSV &amp; Darwin Core Archive (DwCA)</h2>
           <p>
             The CSV download includes the same public species metadata as JSON,
-            flattened into columns. Bangla text is returned as UTF-8 with a BOM
-            for compatibility with spreadsheet applications.
+            flattened into columns with a UTF-8 BOM for spreadsheet compatibility.
+            The DwCA option (<code>?format=dwca</code>) exports a standard ZIP archive
+            containing <code>meta.xml</code>, <code>eml.xml</code>, <code>taxa.txt</code>,
+            and <code>multimedia.txt</code> for GBIF and biodiversity repositories.
           </p>
           <pre className="docs-code-block"><code>{`public_id, scientific_name, english_name, bengali_name,
 category, origin, conservation_status, conservation_status_year,
@@ -223,6 +228,9 @@ status, published_at, created_at, updated_at`}</code></pre>
       "is_primary": true,
       "thumbnail_url": null
     }],
+    "video_url": "https://www.youtube.com/watch?v=...",
+    "audio_url": "https://xeno-canto.org/...",
+    "audio_credit": "Song · Recordist · Xeno-canto",
     "related_species": [],
     "previous_species": null,
     "next_species": null

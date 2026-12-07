@@ -26,6 +26,9 @@ const EMPTY_FORM = {
   additional_image_urls: '',
   additional_image_credits: '',
   additional_image_sexes: '',
+  video_url: '',
+  audio_url: '',
+  audio_credit: '',
   location_coordinates: [],
   status: 'draft',
   taxonomy: {
@@ -55,25 +58,35 @@ export default function AddSpeciesPage() {
 
   useEffect(() => {
     const name = formData.scientific_name.trim();
-    if (!name) {
+    if (name.length < 2) {
       setNameExists(false);
       setCheckingName(false);
-      return;
+      return undefined;
     }
 
+    let cancelled = false;
     setCheckingName(true);
     const timer = setTimeout(async () => {
       try {
         const res = await speciesAPI.checkName(name);
-        setNameExists(res.exists);
+        if (!cancelled) {
+          setNameExists(res?.exists === true);
+        }
       } catch {
-        setNameExists(false);
+        if (!cancelled) {
+          setNameExists(false);
+        }
       } finally {
-        setCheckingName(false);
+        if (!cancelled) {
+          setCheckingName(false);
+        }
       }
     }, 500);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [formData.scientific_name]);
 
   useEffect(() => {
@@ -157,6 +170,9 @@ export default function AddSpeciesPage() {
         featured_image_credit: data.featured_image_credit || prev.featured_image_credit,
         additional_image_urls: data.additional_image_urls || prev.additional_image_urls,
         additional_image_credits: data.additional_image_credits || prev.additional_image_credits,
+        video_url: data.video_url || prev.video_url,
+        audio_url: data.audio_url || prev.audio_url,
+        audio_credit: data.audio_credit || prev.audio_credit,
         status: data.status || 'draft',
         taxonomy: {
           kingdom: data.taxonomy?.kingdom || prev.taxonomy.kingdom,
@@ -236,6 +252,9 @@ export default function AddSpeciesPage() {
         references: formData.references,
         external_links: formData.external_links,
         location_coordinates: formData.location_coordinates,
+        video_url: (formData.video_url || '').trim() || null,
+        audio_url: (formData.audio_url || '').trim() || null,
+        audio_credit: (formData.audio_credit || '').trim() || null,
         status: formData.status,
         taxonomy: formData.taxonomy,
         images,
@@ -718,6 +737,48 @@ export default function AddSpeciesPage() {
                   : 'Optional gallery images. You can select multiple files.'}
               </small>
             </div>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="form-video-url">Video URL</label>
+              <input
+                id="form-video-url"
+                type="url"
+                className="form-control"
+                value={formData.video_url || ''}
+                onChange={(e) => updateField('video_url', e.target.value)}
+                placeholder="https://www.youtube.com/watch?v=... or .mp4/.webm"
+              />
+              <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                Supports YouTube, Vimeo, or direct .mp4/.webm URLs. Plays in a popup from the featured image.
+              </small>
+            </div>
+            <div className="form-group">
+              <label htmlFor="form-audio-url">Animal Sound / Audio URL</label>
+              <input
+                id="form-audio-url"
+                type="url"
+                className="form-control"
+                value={formData.audio_url || ''}
+                onChange={(e) => updateField('audio_url', e.target.value)}
+                placeholder="https://xeno-canto.org/... or .mp3/.ogg"
+              />
+              <small style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                Direct audio URL (e.g. Xeno-canto, iNaturalist, or Wikimedia Commons).
+              </small>
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="form-audio-credit">Audio Credit / Call Type</label>
+            <input
+              id="form-audio-credit"
+              className="form-control"
+              value={formData.audio_credit || ''}
+              onChange={(e) => updateField('audio_credit', e.target.value)}
+              placeholder="e.g. Song · John Doe · Xeno-canto (CC BY-SA 4.0)"
+            />
           </div>
 
           {/* Taxonomy section */}

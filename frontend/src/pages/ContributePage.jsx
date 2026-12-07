@@ -7,7 +7,7 @@
 // by an admin before being published.
 // ============================================================
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { speciesAPI } from '../services/api';
 
@@ -36,6 +36,31 @@ export default function ContributePage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
+  const [nameExists, setNameExists] = useState(false);
+  const [checkingName, setCheckingName] = useState(false);
+
+  useEffect(() => {
+    const name = formData.scientific_name.trim();
+    if (name.length < 4) {
+      setNameExists(false);
+      setCheckingName(false);
+      return undefined;
+    }
+
+    setCheckingName(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await speciesAPI.checkName(name);
+        setNameExists(Boolean(res.exists));
+      } catch {
+        setNameExists(false);
+      } finally {
+        setCheckingName(false);
+      }
+    }, 600);
+
+    return () => clearTimeout(timer);
+  }, [formData.scientific_name]);
 
   const updateField = (field, value) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -48,6 +73,10 @@ export default function ContributePage() {
     e.preventDefault();
     if (!formData.scientific_name.trim()) {
       setError('Scientific name is required.');
+      return;
+    }
+    if (nameExists) {
+      setError('A species with this scientific name already exists in the database.');
       return;
     }
     setError('');
@@ -66,6 +95,8 @@ export default function ContributePage() {
     setFormData({ ...EMPTY_FORM, taxonomy: { ...EMPTY_FORM.taxonomy } });
     setSubmitted(false);
     setError('');
+    setNameExists(false);
+    setCheckingName(false);
   };
 
   // ---- Success state ----
@@ -174,8 +205,23 @@ export default function ContributePage() {
               onChange={(e) => updateField('scientific_name', e.target.value)}
               placeholder="e.g. Panthera tigris"
               required
-              style={{ fontStyle: 'italic' }}
+              style={{ fontStyle: 'italic', borderColor: nameExists ? '#dc3545' : undefined }}
             />
+            {checkingName && (
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                Checking availability...
+              </div>
+            )}
+            {nameExists && !checkingName && (
+              <div style={{ fontSize: '12px', color: '#dc3545', marginTop: '4px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+                  <line x1="12" y1="9" x2="12" y2="13" />
+                  <line x1="12" y1="17" x2="12.01" y2="17" />
+                </svg>
+                <span>A species with this scientific name already exists in the database.</span>
+              </div>
+            )}
           </div>
 
           <div className="form-row">
@@ -310,7 +356,7 @@ export default function ContributePage() {
             <button type="button" className="btn btn-secondary" onClick={handleReset}>
               Clear Form
             </button>
-            <button type="submit" className="btn btn-primary" id="btn-submit-contribution" disabled={submitting}>
+            <button type="submit" className="btn btn-primary" id="btn-submit-contribution" disabled={submitting || nameExists}>
               {submitting ? 'Submitting...' : 'Submit for Review'}
             </button>
           </div>

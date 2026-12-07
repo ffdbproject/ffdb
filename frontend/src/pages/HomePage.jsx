@@ -219,7 +219,7 @@ export default function HomePage() {
         ) : recentSpecies.length > 0 ? (
           <div className="species-grid">
             {recentSpecies.map((sp, i) => (
-              <SpeciesCard key={sp.id} species={sp} index={i} eagerImage={shouldRestoreScroll} />
+              <SpeciesCard key={sp.id} species={sp} index={i} eagerImage />
             ))}
           </div>
         ) : (

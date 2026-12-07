@@ -56,13 +56,26 @@ const SafeImage = forwardRef(function SafeImage({
   const [currentSrc, setCurrentSrc] = useState(initialSrc);
   const [currentReferrerPolicy, setCurrentReferrerPolicy] = useState(initialPolicy);
   const failedRef = useRef(false);
+  const retryCountRef = useRef(0);
+  const retryTimerRef = useRef(null);
 
-  // Reset when src changes
+  // Reset when src changes and clean up any pending retry timer
   useEffect(() => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     failedRef.current = false;
+    retryCountRef.current = 0;
     const newSrc = skipProxy ? directSrc : proxySrc;
     setCurrentSrc(newSrc);
     setCurrentReferrerPolicy(resolvePolicy(newSrc));
+    return () => {
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
   }, [proxySrc, directSrc, referrerPolicy, skipProxy]);
 
   if (!src) return null;
@@ -76,6 +89,20 @@ const SafeImage = forwardRef(function SafeImage({
   if (!computedStyle.aspectRatio && width && height) computedStyle.aspectRatio = `${width} / ${height}`;
 
   const handleError = () => {
+    // For direct card images (skipProxy), allow 1 staggered retry to recover from
+    // transient 429 rate-limits or dropped connections in privacy browsers.
+    if (skipProxy && retryCountRef.current === 0 && directSrc && !directSrc.startsWith('data:')) {
+      retryCountRef.current = 1;
+      const delayMs = 1200 + Math.floor(Math.random() * 800);
+      retryTimerRef.current = setTimeout(() => {
+        retryTimerRef.current = null;
+        const sep = directSrc.includes('?') ? '&' : '?';
+        setCurrentSrc(`${directSrc}${sep}retry=1`);
+        setCurrentReferrerPolicy(resolvePolicy(directSrc));
+      }, delayMs);
+      return;
+    }
+
     // If already failed once (was on direct URL), give up
     if (failedRef.current) {
       if (typeof props.onError === 'function') props.onError();

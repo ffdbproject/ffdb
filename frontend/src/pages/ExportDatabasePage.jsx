@@ -30,12 +30,13 @@ export default function ExportDatabasePage() {
         showToast('JSON export downloaded successfully');
       } else {
         const blob = await databaseAPI.downloadExport(format);
-        const ext = format === 'csv' ? 'csv' : 'xlsx';
+        const ext = format === 'csv' ? 'csv' : format === 'dwca' ? 'zip' : 'xlsx';
+        const prefix = format === 'dwca' ? 'ffdb-dwca' : 'ffdb-export';
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = `ffdb-export-${new Date().toISOString().slice(0,10)}.${ext}`;
+        a.download = `${prefix}-${new Date().toISOString().slice(0,10)}.${ext}`;
         document.body.appendChild(a); a.click(); a.remove();
-        showToast(`${ext.toUpperCase()} export downloaded successfully`);
+        showToast(`${format.toUpperCase()} export downloaded successfully`);
       }
     } catch (err) {
       console.error(err);
@@ -67,7 +68,7 @@ export default function ExportDatabasePage() {
               </div>
               <div>
                 <h1 className="admin-card-title" style={{ fontSize: 20, margin: 0 }}>Export Database</h1>
-                <p className="admin-card-subtitle" style={{ margin: 0, fontSize: 13 }}>Download complete records of species, taxonomy, images & metadata</p>
+                <p className="admin-card-subtitle" style={{ margin: 0, fontSize: 13 }}>Download complete records of species, taxonomy, images (with sex tags), video, audio &amp; metadata</p>
               </div>
             </div>
           </div>
@@ -97,11 +98,19 @@ export default function ExportDatabasePage() {
               <div className="format-card-title">Excel (.xlsx)</div>
               <div className="format-card-desc">Formatted Excel workbook ready for analysis</div>
             </div>
+
+            <div
+              className={`format-card ${format === 'dwca' ? 'active' : ''}`}
+              onClick={() => setFormat('dwca')}
+            >
+              <div className="format-card-title">Darwin Core (.zip)</div>
+              <div className="format-card-desc">Standardized DwCA package (taxa.txt, multimedia.txt, meta.xml, eml.xml)</div>
+            </div>
           </div>
 
           <div style={{ background: 'var(--bg-primary)', padding: 14, borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', marginBottom: 20 }}>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              <strong>Note for Researchers:</strong> A public, unauthenticated data dump API is also accessible at <code>/api/public/data-dump?format=json</code>.
+              <strong>Note for Researchers:</strong> A public, unauthenticated data dump API is also accessible at <code>/api/public/data-dump?format=json|csv|dwca</code>.
             </div>
           </div>
 

@@ -190,13 +190,15 @@ export default function SpeciesListPage() {
   }, [loading, shouldRestoreScroll, location.pathname, location.search, location.hash]);
 
   const handleFilterChange = (key, value) => {
-    const nextFilters = { ...filters, [key]: value, page: 1 };
+    const nextFilters = { ...filters, [key]: value, page: 1, cursor: '' };
     const search = buildSearchFromFilters(nextFilters);
     navigate(search ? `${location.pathname}?${search}` : location.pathname, { replace: true });
   };
 
   const handlePageChange = (newPage) => {
-    const nextFilters = { ...filters, page: newPage };
+    const targetPage = Math.max(1, newPage);
+    // Clear cursor when jumping to a specific page or going Prev so offset pagination is used
+    const nextFilters = { ...filters, page: targetPage, cursor: '' };
     const search = buildSearchFromFilters(nextFilters);
     navigate(search ? `${location.pathname}?${search}` : location.pathname, { replace: true });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -204,18 +206,21 @@ export default function SpeciesListPage() {
 
   // Use cursor for "Next" — much faster at deep pages
   const handleNextPage = () => {
+    if (!pagination.hasNextPage) return;
+    const currentPage = pagination.page || filters.page;
+    const nextPage = currentPage + 1;
     if (pagination.nextCursor) {
-      const nextFilters = { ...filters, page: (pagination.page || filters.page) + 1, cursor: pagination.nextCursor };
+      const nextFilters = { ...filters, page: nextPage, cursor: pagination.nextCursor };
       const search = buildSearchFromFilters(nextFilters);
       navigate(search ? `${location.pathname}?${search}` : location.pathname, { replace: true });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
-      handlePageChange((pagination.page || filters.page) + 1);
+      handlePageChange(nextPage);
     }
   };
 
   const clearTaxonomyFilter = (key) => {
-    const nextFilters = { ...filters, [key]: '', page: 1 };
+    const nextFilters = { ...filters, [key]: '', page: 1, cursor: '' };
     const search = buildSearchFromFilters(nextFilters);
     navigate(search ? `${location.pathname}?${search}` : location.pathname, { replace: true });
   };
@@ -230,6 +235,7 @@ export default function SpeciesListPage() {
       family: '',
       genus: '',
       page: 1,
+      cursor: '',
     };
     const search = buildSearchFromFilters(nextFilters);
     navigate(search ? `${location.pathname}?${search}` : location.pathname, { replace: true });
@@ -387,40 +393,43 @@ export default function SpeciesListPage() {
           </div>
 
           {/* Pagination */}
-          {pagination.totalPages > 1 && (
-            <div className="pagination" id="species-pagination">
-              <button
-                disabled={!pagination.hasPreviousPage}
-                onClick={() => handlePageChange(pagination.page - 1)}
-              >
-                Prev
-              </button>
-              {Array.from({ length: pagination.totalPages }, (_, i) => i + 1)
-                .filter((p) => {
-                  // Show first, last, and pages near current
-                  return p === 1 || p === pagination.totalPages || Math.abs(p - pagination.page) <= 1;
-                })
-                .map((p, idx, arr) => (
-                  <Fragment key={p}>
-                    {idx > 0 && arr[idx - 1] !== p - 1 && (
-                      <button disabled>...</button>
-                    )}
-                    <button
-                      className={p === pagination.page ? 'active' : ''}
-                      onClick={() => handlePageChange(p)}
-                    >
-                      {p}
-                    </button>
-                  </Fragment>
-                ))}
-              <button
-                disabled={!pagination.hasNextPage}
-                onClick={handleNextPage}
-              >
-                Next
-              </button>
-            </div>
-          )}
+          {pagination.totalPages > 1 && (() => {
+            const currentPage = pagination.page || filters.page;
+            return (
+              <div className="pagination" id="species-pagination">
+                <button
+                  disabled={!pagination.hasPreviousPage || currentPage <= 1}
+                  onClick={() => handlePageChange(currentPage - 1)}
+                >
+                  Prev
+                </button>
+                {Array.from({ length: pagination.totalPages }, (_, i) => i + 1)
+                  .filter((p) => {
+                    // Show first, last, and pages near current
+                    return p === 1 || p === pagination.totalPages || Math.abs(p - currentPage) <= 1;
+                  })
+                  .map((p, idx, arr) => (
+                    <Fragment key={p}>
+                      {idx > 0 && arr[idx - 1] !== p - 1 && (
+                        <button disabled>...</button>
+                      )}
+                      <button
+                        className={p === currentPage ? 'active' : ''}
+                        onClick={() => handlePageChange(p)}
+                      >
+                        {p}
+                      </button>
+                    </Fragment>
+                  ))}
+                <button
+                  disabled={!pagination.hasNextPage}
+                  onClick={handleNextPage}
+                >
+                  Next
+                </button>
+              </div>
+            );
+          })()}
         </>
       ) : (
         <div className="empty-state">

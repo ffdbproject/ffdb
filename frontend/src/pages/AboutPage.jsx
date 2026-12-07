@@ -46,7 +46,7 @@ export default function AboutPage() {
           <section className="about-section">
             <h2 className="about-section-title">What is FFDB?</h2>
             <p className="about-section-text">
-              The <strong>Flora and Fauna Database of Bangladesh (FFDB)</strong> is an open, community-curated biodiversity information platform dedicated to documenting Bangladesh&apos;s rich natural heritage. Each species record brings together verified taxonomy, Bangla and English common names, global and national conservation status, habitat details, interactive distribution maps, and reference links.
+              The <strong>Flora and Fauna Database of Bangladesh (FFDB)</strong> is an open, community-curated biodiversity information platform dedicated to documenting Bangladesh&apos;s rich natural heritage. Each species record brings together verified taxonomy, Bangla and English common names, global and national conservation status, habitat details, interactive distribution maps, specimen sex identification, video and audio vocalizations, and reference links.
             </p>
             <p className="about-section-text">
               To maintain scientific accuracy, records are cross-referenced with authoritative biodiversity repositories including GBIF, Catalogue of Life, the IUCN Red List, Wikidata, and iNaturalist, alongside peer-reviewed regional literature.
@@ -91,7 +91,7 @@ export default function AboutPage() {
                 on GitHub.
               </li>
               <li>
-                <strong>Public API:</strong> Developers and researchers can query species data programmatically through our{' '}
+                <strong>Public API &amp; Darwin Core Archive (DwCA):</strong> Developers and researchers can query species data programmatically or download complete datasets (JSON, CSV, and DwCA) through our{' '}
                 <Link to="/api-docs" style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>
                   API documentation
                 </Link>

@@ -32,7 +32,7 @@ export default function PrivacyPage() {
 
       <section className="page-hero">
         <h1>Privacy Policy</h1>
-        <p>How FFDB handles information, essential cookies, and protects user privacy. Last updated: November 2026.</p>
+        <p>How FFDB handles information, essential cookies, and protects user privacy. Last updated: December 2026.</p>
       </section>
 
       <div className="content-block" style={{ lineHeight: 1.7, color: 'var(--text-secondary)' }}>
@@ -87,7 +87,10 @@ export default function PrivacyPage() {
             <strong>Map Tiles &amp; Typography:</strong> Species distribution maps load tiles from OpenStreetMap, and fonts are loaded from Google Fonts.
           </li>
           <li style={{ marginBottom: '8px' }}>
-            <strong>External Biodiversity Databases &amp; Media:</strong> Species pages display images and links referencing Wikimedia Commons, GBIF, IUCN Red List, iNaturalist, Catalogue of Life, EOL, POWO, WFO, and BOLD Systems.
+            <strong>External Biodiversity Databases &amp; Media:</strong> Species pages display images, audio recordings, and links referencing Wikimedia Commons, Xeno-canto, GBIF, IUCN Red List, iNaturalist, Catalogue of Life, EOL, POWO, WFO, and BOLD Systems.
+          </li>
+          <li style={{ marginBottom: '8px' }}>
+            <strong>Embedded Video &amp; Audio Playback:</strong> Species video popups (such as privacy-enhanced YouTube embeds via <code>youtube-nocookie.com</code> or Vimeo) and external audio streams are only loaded when you explicitly click to open or play them, at which point those providers receive your standard request metadata under their own privacy policies.
           </li>
           <li style={{ marginBottom: '8px' }}>
             <strong>Donations &amp; Public Ledger:</strong> Links on the <Link to="/donate" style={{ color: 'var(--accent-primary)' }}>Donate</Link> page direct to SupportKori and our public Google Sheets financial transparency ledger.

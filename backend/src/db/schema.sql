@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS species (
     bd_conservation_status VARCHAR(50),
     bd_conservation_status_year INTEGER,
     location_coordinates JSONB DEFAULT '[]',  -- Array of {lat, lng, label?} objects
+    video_url       VARCHAR(500),             -- Optional YouTube/Vimeo/direct video URL
+    audio_url       VARCHAR(500),             -- Optional animal vocalization/sound URL
+    audio_credit    VARCHAR(500),             -- Attribution & license for audio recording
     status          VARCHAR(20) NOT NULL DEFAULT 'draft'
                     CHECK (status IN ('draft', 'pending_review', 'published')),
     published_at    TIMESTAMPTZ,

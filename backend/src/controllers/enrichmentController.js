@@ -51,6 +51,9 @@ async function previewSpeciesEnrichment(req, res) {
         external_links: enriched.external_links || {},
         coords: Array.isArray(enriched.coords) ? enriched.coords.slice(0, 10) : [],
         images: Array.isArray(enriched.images) ? enriched.images.slice(0, 8) : [],
+        audio_url: enriched.audio_url || null,
+        audio_credit: enriched.audio_credit || null,
+        video_url: enriched.video_url || null,
         sources: enriched.sources || [],
       },
     });
@@ -124,6 +127,35 @@ async function enrichSpeciesById(req, res, next) {
       updates.references = true;
       await client.query('UPDATE species SET "references" = $1 WHERE id = $2', [enriched.references, id]);
       console.log('[Enrich] Added references');
+    }
+
+    if (enriched.audio_url && (!species.audio_url || species.audio_url.trim() === '')) {
+      try {
+        await client.query('SAVEPOINT sp_enrich_audio');
+        await client.query(
+          'UPDATE species SET audio_url = $1, audio_credit = COALESCE(NULLIF(audio_credit, \'\'), $2) WHERE id = $3',
+          [enriched.audio_url, enriched.audio_credit || null, id]
+        );
+        await client.query('RELEASE SAVEPOINT sp_enrich_audio');
+        updates.audio_url = enriched.audio_url;
+        console.log('[Enrich] Added audio');
+      } catch (audioErr) {
+        await client.query('ROLLBACK TO SAVEPOINT sp_enrich_audio');
+        console.warn('[Enrich] Audio update skipped (run migration_add_media_fields.sql if missing columns):', audioErr.message);
+      }
+    }
+
+    if (enriched.video_url && (!species.video_url || species.video_url.trim() === '')) {
+      try {
+        await client.query('SAVEPOINT sp_enrich_video');
+        await client.query('UPDATE species SET video_url = $1 WHERE id = $2', [enriched.video_url, id]);
+        await client.query('RELEASE SAVEPOINT sp_enrich_video');
+        updates.video_url = enriched.video_url;
+        console.log('[Enrich] Added video');
+      } catch (videoErr) {
+        await client.query('ROLLBACK TO SAVEPOINT sp_enrich_video');
+        console.warn('[Enrich] Video update skipped (run migration_add_media_fields.sql if missing columns):', videoErr.message);
+      }
     }
 
     if (enriched.taxonomy && typeof enriched.taxonomy === 'object') {
@@ -243,6 +275,11 @@ async function enrichSpeciesById(req, res, next) {
         habitat_added: Boolean(updates.habitat),
         taxonomy_added: Boolean(updates.taxonomy_added),
         references_added: Boolean(updates.references),
+        audio_added: Boolean(updates.audio_url),
+        video_added: Boolean(updates.video_url),
+        audio_url: updates.audio_url || enriched.audio_url || null,
+        audio_credit: enriched.audio_credit || null,
+        video_url: updates.video_url || enriched.video_url || null,
         coords_added: updates.coords_added || 0,
         images_added: imagesAdded,
         sources: enriched.sources || [],

@@ -12,6 +12,8 @@ const GBIF_SPECIES_SEARCH = 'https://api.gbif.org/v1/species/search';
 const GBIF_SPECIES_BASE = 'https://api.gbif.org/v1/species';
 const GBIF_OCCURRENCE_SEARCH = 'https://api.gbif.org/v1/occurrence/search';
 const INATURALIST_TAXA = 'https://api.inaturalist.org/v1/taxa';
+const INATURALIST_OBSERVATIONS = 'https://api.inaturalist.org/v1/observations';
+const XENO_CANTO_API_V3 = 'https://xeno-canto.org/api/3/recordings';
 const COL_NAMEUSAGE_SEARCH = 'https://api.checklistbank.org/dataset/3LR/nameusage/search';
 const ENRICH_HEADERS = {
   'User-Agent': 'FFDB-Enrichment/1.0 (https://ffdb.bd; mailto:ffdbproject@gmail.com)',
@@ -598,12 +600,195 @@ async function fetchFromiNaturalist(scientificName) {
   }
 }
 
+function formatAudioLicense(rawLic) {
+  if (!rawLic) return '';
+  const str = String(rawLic).trim();
+  const ccMatch = str.match(/creativecommons\.org\/licenses\/([^/]+)\/([^/]+)/i);
+  if (ccMatch) {
+    return `CC ${ccMatch[1].toUpperCase()} ${ccMatch[2]}`;
+  }
+  if (/creativecommons\.org\/publicdomain\/zero\/([^/]+)/i.test(str)) {
+    return 'CC0';
+  }
+  return normalizeLicenseLabel(str);
+}
+
+/**
+ * Fetch animal vocalization / audio recording.
+ * Priority:
+ *   1. Xeno-canto API v3 (if XENO_CANTO_API_KEY env var is configured)
+ *   2. iNaturalist Sounds (free, no key required)
+ *   3. Wikimedia Commons audio files
+ */
+async function fetchAudioForSpecies(scientificName) {
+  const toHttps = (u) => (u && u.startsWith('//') ? `https:${u}` : String(u || '').replace(/^http:\/\//i, 'https://'));
+
+  // 1. Xeno-canto API v3 (v2 was retired; v3 requires an API key)
+  const xcKey = process.env.XENO_CANTO_API_KEY;
+  if (xcKey) {
+    try {
+      const parts = scientificName.trim().split(/\s+/);
+      const taxonQuery = parts.length >= 2
+        ? `gen:${parts[0]} sp:${parts[1]}`
+        : `sp:"${scientificName}"`;
+      const queries = [`${taxonQuery} cnt:"Bangladesh"`, taxonQuery];
+      for (const q of queries) {
+        const params = new URLSearchParams({ query: q, key: xcKey });
+        const data = await fetchJSON(`${XENO_CANTO_API_V3}?${params.toString()}`, 6000);
+        const recs = Array.isArray(data?.recordings) ? data.recordings : [];
+        if (recs.length > 0) {
+          const best = recs.find((r) => r.file && (r.q === 'A' || r.q === 'B')) || recs.find((r) => r.file);
+          if (best && best.file) {
+            const url = toHttps(best.file);
+            if (url.length <= 500) {
+              const rec = normalizeText(best.rec) || 'Unknown recordist';
+              const cnt = normalizeText(best.cnt);
+              const lic = formatAudioLicense(best.lic);
+              const credit = `${rec}${cnt ? ` (${cnt})` : ''}/Xeno-canto${lic ? ` (${lic})` : ''}`.slice(0, 500);
+              return { audio_url: url, audio_credit: credit };
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.warn(`[Enrichment] Xeno-canto v3 lookup failed for "${scientificName}": ${err.message}`);
+    }
+  }
+
+  // 2. iNaturalist Sounds
+  try {
+    const params = new URLSearchParams({
+      taxon_name: scientificName,
+      sounds: 'true',
+      per_page: '5',
+      order_by: 'votes',
+    });
+    const data = await fetchJSON(`${INATURALIST_OBSERVATIONS}?${params.toString()}`, 6000);
+    const results = Array.isArray(data?.results) ? data.results : [];
+    for (const obs of results) {
+      const sound = Array.isArray(obs.sounds) ? obs.sounds.find((s) => s.file_url) : null;
+      if (sound?.file_url) {
+        const url = toHttps(sound.file_url);
+        if (url.length <= 500) {
+          const user = normalizeText(obs.user?.name || obs.user?.login) || 'iNaturalist contributor';
+          const lic = formatAudioLicense(sound.license_code || obs.license_code || '');
+          const credit = `${user}/iNaturalist${lic ? ` (${lic})` : ''}`.slice(0, 500);
+          return { audio_url: url, audio_credit: credit };
+        }
+      }
+    }
+  } catch (err) {
+    console.warn(`[Enrichment] iNaturalist sounds lookup failed for "${scientificName}": ${err.message}`);
+  }
+
+  // 3. Wikimedia Commons Audio
+  try {
+    const params = new URLSearchParams({
+      action: 'query',
+      generator: 'search',
+      gsrsearch: `filetype:audio "${scientificName}"`,
+      gsrnamespace: '6',
+      gsrlimit: '3',
+      prop: 'imageinfo',
+      iiprop: 'url|extmetadata',
+      format: 'json',
+      origin: '*',
+    });
+    const data = await fetchJSON(`${WIKIMEDIA_COMMONS_API}?${params.toString()}`, 6000);
+    const pages = Object.values(data?.query?.pages || {});
+    for (const page of pages) {
+      const info = page?.imageinfo?.[0];
+      const url = toHttps(info?.url);
+      if (url && /\.(ogg|oga|mp3|wav|m4a)(\?|$)/i.test(url) && url.length <= 500) {
+        const ext = info?.extmetadata || {};
+        const author = stripHtml(ext.Artist?.value || ext.Credit?.value || '') || 'Unknown author';
+        const lic = normalizeLicenseLabel(ext.LicenseShortName?.value || '');
+        const credit = `${author}/Wikimedia Commons${lic ? ` (${lic})` : ''}`.slice(0, 500);
+        return { audio_url: url, audio_credit: credit };
+      }
+    }
+  } catch (err) {
+    console.warn(`[Enrichment] Wikimedia Commons audio lookup failed for "${scientificName}": ${err.message}`);
+  }
+
+  return null;
+}
+
+/**
+ * Fetch open-licensed video (Wikimedia Commons / GBIF MovingImage).
+ * YouTube URLs are intentionally curated manually to avoid off-topic search hits.
+ */
+async function fetchVideoForSpecies(scientificName) {
+  const toHttps = (u) => (u && u.startsWith('//') ? `https:${u}` : String(u || '').replace(/^http:\/\//i, 'https://'));
+
+  // 1. Wikimedia Commons Video
+  try {
+    const params = new URLSearchParams({
+      action: 'query',
+      generator: 'search',
+      gsrsearch: `filetype:video "${scientificName}"`,
+      gsrnamespace: '6',
+      gsrlimit: '5',
+      prop: 'imageinfo',
+      iiprop: 'url',
+      format: 'json',
+      origin: '*',
+    });
+    const data = await fetchJSON(`${WIKIMEDIA_COMMONS_API}?${params.toString()}`, 6000);
+    const pages = Object.values(data?.query?.pages || {});
+    for (const page of pages) {
+      const url = toHttps(page?.imageinfo?.[0]?.url);
+      if (url && /\.(webm|mp4|ogv)(\?|$)/i.test(url) && url.length <= 500) {
+        return url;
+      }
+    }
+  } catch (err) {
+    console.warn(`[Enrichment] Wikimedia Commons video lookup failed for "${scientificName}": ${err.message}`);
+  }
+
+  // 2. GBIF MovingImage fallback
+  try {
+    const params = new URLSearchParams({
+      scientificName,
+      mediaType: 'MovingImage',
+      limit: '5',
+    });
+    const data = await fetchJSON(`${GBIF_OCCURRENCE_SEARCH}?${params.toString()}`, 6000);
+    const results = Array.isArray(data?.results) ? data.results : [];
+    for (const occ of results) {
+      const media = Array.isArray(occ.media) ? occ.media : [];
+      for (const m of media) {
+        const url = toHttps(m.identifier);
+        if (url && /\.(webm|mp4|ogv)(\?|$)/i.test(url) && url.length <= 500) {
+          return url;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn(`[Enrichment] GBIF video lookup failed for "${scientificName}": ${err.message}`);
+  }
+
+  return null;
+}
+
 /**
  * Main enrichment function: attempts Wikipedia first, then GBIF fallback.
- * Returns an object { description, images: [], coords: [], sources: [] }
+ * Returns an object { description, images: [], coords: [], sources: [], audio_url, audio_credit, video_url }
  */
 async function enrichByScientificName(scientificName) {
-  const result = { description: null, habitat: null, taxonomy: null, images: [], coords: [], sources: [], external_links: {}, references: null };
+  const result = {
+    description: null,
+    habitat: null,
+    taxonomy: null,
+    images: [],
+    coords: [],
+    sources: [],
+    external_links: {},
+    references: null,
+    audio_url: null,
+    audio_credit: null,
+    video_url: null,
+  };
 
   if (!scientificName) {
     console.warn(`[Enrichment] Empty scientific name provided`);
@@ -612,14 +797,24 @@ async function enrichByScientificName(scientificName) {
 
   console.log(`[Enrichment] Starting enrichment for: ${scientificName}`);
 
-  // 1) Fetch Wikipedia, GBIF species data, Wikidata, iNaturalist, and Catalogue of Life in parallel for performance
-  const [wikiResult, gbifSpeciesResult, inatResult, wikidataResult, colResult] = await Promise.allSettled([
+  // 1) Fetch Wikipedia, GBIF species data, Wikidata, iNaturalist, Catalogue of Life, Audio, and Video in parallel
+  const [wikiResult, gbifSpeciesResult, inatResult, wikidataResult, colResult, audioResult, videoResult] = await Promise.allSettled([
     fetchFromWikipedia(scientificName),
     fetchFromGBIFSpecies(scientificName),
     fetchFromiNaturalist(scientificName),
     fetchFromWikidata(scientificName),
     fetchFromCatalogueOfLife(scientificName),
+    fetchAudioForSpecies(scientificName),
+    fetchVideoForSpecies(scientificName),
   ]);
+
+  if (audioResult.status === 'fulfilled' && audioResult.value) {
+    result.audio_url = audioResult.value.audio_url;
+    result.audio_credit = audioResult.value.audio_credit;
+  }
+  if (videoResult.status === 'fulfilled' && videoResult.value) {
+    result.video_url = videoResult.value;
+  }
 
   // Process Wikidata links first
   if (wikidataResult.status === 'fulfilled' && wikidataResult.value) {
@@ -732,15 +927,14 @@ async function enrichByScientificName(scientificName) {
       console.log(`[Enrichment] Fetching from GBIF (needImages: ${needImages}, needCoords: ${result.coords.length === 0})`);
       const gbif = await fetchFromGBIF(scientificName, 8, gbifTaxonKey);
       if (gbif.images && gbif.images.length > 0 && needImages) {
-        const mappedImages = [];
-        for (const i of gbif.images) {
+        const mappedImages = (await Promise.all(gbif.images.map(async (i) => {
           const url = i.url || i.identifier || i.image || null;
-          if (!url) continue;
+          if (!url) return null;
 
           const isWikimedia = /wikimedia|wikipedia/i.test(String(url)) || /wikimedia|wikipedia/i.test([i.source, i.creator, i.rightsHolder, i.license].join(' '));
           const commonsMeta = isWikimedia ? await fetchWikimediaCommonsMetadata(url) : null;
 
-          mappedImages.push({
+          return {
             url,
             source: commonsMeta?.source || i.source || 'GBIF',
             license: commonsMeta?.license || i.license || null,
@@ -749,14 +943,14 @@ async function enrichByScientificName(scientificName) {
             image_credit: commonsMeta
               ? buildImageCredit(commonsMeta)
               : buildImageCredit({
-              creator: commonsMeta?.creator || i.creator || null,
-              author: commonsMeta?.creator || i.creator || null,
-              rightsHolder: commonsMeta?.rightsHolder || i.rightsHolder || null,
-              license: commonsMeta?.license || i.license || null,
-              source: commonsMeta?.source || i.source || 'GBIF',
-            }),
-          });
-        }
+                  creator: commonsMeta?.creator || i.creator || null,
+                  author: commonsMeta?.creator || i.creator || null,
+                  rightsHolder: commonsMeta?.rightsHolder || i.rightsHolder || null,
+                  license: commonsMeta?.license || i.license || null,
+                  source: commonsMeta?.source || i.source || 'GBIF',
+                }),
+          };
+        }))).filter(Boolean);
 
         result.images.push(...mappedImages);
         if (gbif.images.length > 0) {

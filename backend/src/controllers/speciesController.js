@@ -218,6 +218,13 @@ function mapPgError(err) {
     };
   }
 
+  if (err.code === '23505') {
+    return {
+      statusCode: 409,
+      message: 'A species with this scientific name already exists in the database.',
+    };
+  }
+
   return null;
 }
 
@@ -227,6 +234,15 @@ function mapPgError(err) {
  * Safe external domains (GBIF, Wikipedia, known biodiversity databases) are whitelisted.
  */
 // normalizeImageUrl imported from ../utils/normalize
+
+function normalizeMediaUrl(value) {
+  const str = normalizeOptionalString(value, 500);
+  if (!str) return null;
+  if (str.startsWith('/uploads/') || /^https?:\/\//i.test(str)) {
+    return str;
+  }
+  return null;
+}
 
 function normalizeImageSex(value) {
   if (typeof value !== 'string') return null;
@@ -521,9 +537,9 @@ async function getAllSpecies(req, res, next) {
       return base;
     }));
 
-    // Build next cursor from the last row
+    // Build next cursor from the last row (only when there actually is a next page)
     let nextCursor = null;
-    if (normalizedRows.length === limit) {
+    if (page < totalPages && normalizedRows.length === limit) {
       const lastRow = dataResult.rows[dataResult.rows.length - 1];
       nextCursor = Buffer.from(JSON.stringify({
         i: lastRow.public_id,
@@ -534,12 +550,12 @@ async function getAllSpecies(req, res, next) {
       success: true,
       data: normalizedRows,
       pagination: {
-        page: useCursor ? null : page,
+        page,
         limit,
         totalRecords,
         totalPages,
-        hasNextPage: useCursor ? normalizedRows.length === limit : page < totalPages,
-        hasPreviousPage: useCursor ? true : page > 1,
+        hasNextPage: page < totalPages,
+        hasPreviousPage: page > 1,
         nextCursor,
       },
     });
@@ -740,6 +756,9 @@ async function buildSpeciesDetailResponse(species) {
     references: species.references,
     external_links: species.external_links,
     location_coordinates: species.location_coordinates,
+    video_url: species.video_url || null,
+    audio_url: species.audio_url || null,
+    audio_credit: species.audio_credit || null,
     status: species.status,
     published_at: species.published_at,
     created_at: species.created_at,
@@ -849,6 +868,9 @@ async function createSpecies(req, res, next) {
     const taxonomy = normalizeTaxonomy(req.body.taxonomy);
     const taxonomic_authority = normalizeOptionalString(req.body.taxonomy?.taxonomic_authority, 255);
     const authority_year = normalizeAssessmentYear(req.body.taxonomy?.authority_year);
+    const video_url = normalizeMediaUrl(req.body.video_url);
+    const audio_url = normalizeMediaUrl(req.body.audio_url);
+    const audio_credit = normalizeOptionalString(req.body.audio_credit, 500);
 
     // Validate required fields
     if (!scientific_name || !category) {
@@ -904,8 +926,8 @@ async function createSpecies(req, res, next) {
     const speciesResult = await client.query(
       `INSERT INTO species 
         (scientific_name, english_name, bengali_name, category, origin, description, 
-         habitat, conservation_status, conservation_status_year, bd_conservation_status, bd_conservation_status_year, residency_status, "references", external_links, location_coordinates, status, published_at, contributed_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+         habitat, conservation_status, conservation_status_year, bd_conservation_status, bd_conservation_status_year, residency_status, "references", external_links, location_coordinates, video_url, audio_url, audio_credit, status, published_at, contributed_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
        RETURNING *`,
       [
         scientific_name,
@@ -923,6 +945,9 @@ async function createSpecies(req, res, next) {
         references || null,
         external_links ? JSON.stringify(external_links) : '{}',
         serializedCoordinates,
+        video_url,
+        audio_url,
+        audio_credit,
         effectiveStatus,
         effectiveStatus === 'published' ? new Date() : null,
         contributorLabel,
@@ -1201,6 +1226,18 @@ async function updateSpecies(req, res, next) {
     if (serializedCoordinates !== undefined) {
       updates.push(`location_coordinates = $${paramIndex++}`);
       params.push(serializedCoordinates);
+    }
+    if (req.body.video_url !== undefined) {
+      updates.push(`video_url = $${paramIndex++}`);
+      params.push(normalizeMediaUrl(req.body.video_url));
+    }
+    if (req.body.audio_url !== undefined) {
+      updates.push(`audio_url = $${paramIndex++}`);
+      params.push(normalizeMediaUrl(req.body.audio_url));
+    }
+    if (req.body.audio_credit !== undefined) {
+      updates.push(`audio_credit = $${paramIndex++}`);
+      params.push(normalizeOptionalString(req.body.audio_credit, 500));
     }
     if (status !== undefined) {
       updates.push(`status = $${paramIndex++}`);
@@ -1570,6 +1607,9 @@ async function createContribution(req, res, next) {
     const taxonomy = normalizeTaxonomy(req.body.taxonomy);
     const taxonomic_authority = normalizeOptionalString(req.body.taxonomy?.taxonomic_authority, 255);
     const authority_year = normalizeAssessmentYear(req.body.taxonomy?.authority_year);
+    const video_url = normalizeMediaUrl(req.body.video_url);
+    const audio_url = normalizeMediaUrl(req.body.audio_url);
+    const audio_credit = normalizeOptionalString(req.body.audio_credit, 500);
 
     if (!scientific_name || !category) {
       return res.status(400).json({
@@ -1586,6 +1626,18 @@ async function createContribution(req, res, next) {
     }
 
     const normalizedConservationStatus = normalizeConservationStatus(conservation_status);
+
+    // Fail fast with 409 if scientific name already exists (case-insensitive)
+    const duplicateCheck = await client.query(
+      'SELECT 1 FROM species WHERE LOWER(scientific_name) = LOWER($1) LIMIT 1',
+      [scientific_name]
+    );
+    if (duplicateCheck.rows.length > 0) {
+      return res.status(409).json({
+        success: false,
+        message: 'A species with this scientific name already exists in the database.',
+      });
+    }
 
     await client.query('BEGIN');
 
@@ -1711,15 +1763,18 @@ async function uploadImage(req, res, next) {
 // ============================================================
 async function checkNameAvailability(req, res, next) {
   try {
-    const { scientific_name } = req.query;
-    if (!scientific_name) {
+    const raw = typeof req.query.scientific_name === 'string' ? req.query.scientific_name.trim() : '';
+    if (!raw) {
       return res.status(400).json({ success: false, message: 'scientific_name is required' });
+    }
+    if (raw.length < 2) {
+      return res.status(200).json({ success: true, exists: false });
     }
 
     const { pool } = require('../config/db');
     const result = await pool.query(
-      'SELECT id FROM species WHERE LOWER(scientific_name) = LOWER($1)',
-      [scientific_name.trim()]
+      'SELECT 1 FROM species WHERE LOWER(scientific_name) = LOWER($1) LIMIT 1',
+      [raw]
     );
 
     return res.status(200).json({

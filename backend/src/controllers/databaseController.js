@@ -1,6 +1,7 @@
 const { pool } = require('../config/db');
 const xlsx = require('xlsx');
 const path = require('path');
+const { buildDwcaZipBuffer } = require('../utils/dwcaBuilder');
 
 async function exportDatabase(req, res) {
   try {
@@ -31,9 +32,18 @@ async function exportDatabase(req, res) {
     }));
 
     const format = (req.query.format || 'json').toLowerCase();
+    const dateStr = new Date().toISOString().slice(0, 10);
 
     if (format === 'json') {
       return res.json({ success: true, data: exportData });
+    }
+
+    if (format === 'dwca') {
+      const siteOrigin = process.env.PUBLIC_SITE_URL || 'https://ffdb.bd';
+      const zipBuf = buildDwcaZipBuffer(exportData, siteOrigin);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="ffdb-dwca-${dateStr}.zip"`);
+      return res.send(zipBuf);
     }
 
     // For CSV/XLSX we flatten each species into a single row with JSON strings for nested fields
@@ -48,12 +58,22 @@ async function exportDatabase(req, res) {
       description: s.description,
       habitat: s.habitat,
       conservation_status: s.conservation_status,
+      conservation_status_year: s.conservation_status_year || '',
+      bd_conservation_status: s.bd_conservation_status || '',
+      bd_conservation_status_year: s.bd_conservation_status_year || '',
       residency_status: s.residency_status,
+      video_url: s.video_url || '',
+      audio_url: s.audio_url || '',
+      audio_credit: s.audio_credit || '',
       status: s.status,
+      published_at: s.published_at || '',
       created_at: s.created_at,
       updated_at: s.updated_at,
       taxonomy: JSON.stringify(s.taxonomy || {}),
       images: JSON.stringify(s.images || []),
+      location_coordinates: JSON.stringify(s.location_coordinates || []),
+      external_links: JSON.stringify(s.external_links || {}),
+      references: JSON.stringify(s.references || []),
     }));
 
     const ws = xlsx.utils.json_to_sheet(rows);
@@ -131,8 +151,9 @@ async function importDatabase(req, res) {
         `INSERT INTO species (
           scientific_name, english_name, bengali_name, category, origin,
           description, habitat, conservation_status, location_coordinates, status,
-          public_id, internal_id, external_links, references, residency_status
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+          public_id, internal_id, external_links, references, residency_status,
+          video_url, audio_url, audio_credit
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
         [
           s.scientific_name,
           s.english_name || null,
@@ -148,7 +169,10 @@ async function importDatabase(req, res) {
           s.internal_id || null,
           s.external_links ? (typeof s.external_links === 'string' ? s.external_links : JSON.stringify(s.external_links)) : '{}',
           s.references ? (typeof s.references === 'string' ? s.references : JSON.stringify(s.references)) : '[]',
-          s.residency_status || 'resident'
+          s.residency_status || 'resident',
+          s.video_url || null,
+          s.audio_url || null,
+          s.audio_credit || null
         ]
       );
 

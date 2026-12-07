@@ -28,17 +28,30 @@ function safeJsonLdString(value) {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
+function toWikimediaOgSize(url, targetWidth = 960) {
+  if (!url || !url.includes('wikimedia.org')) return url;
+  const cleanUrl = url.split('?')[0].replace(/^http:\/\//i, 'https://');
+  if (cleanUrl.includes('/thumb/')) {
+    return cleanUrl.replace(/\/\d+px-([^/]+)$/i, `/${targetWidth}px-$1`);
+  }
+  const match = cleanUrl.match(
+    /^https:\/\/upload\.wikimedia\.org\/wikipedia\/([^/]+)\/([a-f0-9]\/[a-f0-9]{2})\/([^/]+)$/i
+  );
+  if (match && !/\.(svg|gif)$/i.test(match[3])) {
+    const [, project, hashPath, filename] = match;
+    return `https://upload.wikimedia.org/wikipedia/${project}/thumb/${hashPath}/${filename}/${targetWidth}px-${filename}`;
+  }
+  return cleanUrl;
+}
+
 function resolvePublicImageUrl(imageUrl, domain) {
   if (!imageUrl) {
     return '';
   }
 
-  // For OG/Twitter meta tags, use the DIRECT image URL.
-  // Facebook/WhatsApp/Twitter scrapers can fetch from Wikipedia directly —
-  // the proxy is only needed for the in-app browser (referrer issues),
-  // not for metadata scraping.
+  // For OG/Twitter meta tags, use the DIRECT image URL (upgrading Wikimedia thumbs to 960px).
   if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
-    return imageUrl;
+    return toWikimediaOgSize(imageUrl, 960);
   }
 
   return imageUrl.startsWith('/') ? `${domain}${imageUrl}` : `${domain}/${imageUrl}`;
@@ -83,16 +96,16 @@ function injectSpeciesMetaIntoHtml(templateHtml, meta) {
     <meta data-server-rendered="true" property="og:url" content="${safeCanonicalUrl}">
     <meta data-server-rendered="true" property="og:site_name" content="FFDB">
     <meta data-server-rendered="true" property="og:image" content="${safeImageUrl}">
-    <meta data-server-rendered="true" property="og:image:alt" content="${safeDisplayName}">
+    <meta data-server-rendered="true" property="og:image:alt" content="${safeDisplayName}">${safeImageUrl === escapeHtml(fallbackImageUrl) ? `
     <meta data-server-rendered="true" property="og:image:width" content="1200">
-    <meta data-server-rendered="true" property="og:image:height" content="630">
+    <meta data-server-rendered="true" property="og:image:height" content="630">` : ''}
     <meta data-server-rendered="true" name="twitter:card" content="summary_large_image">
     <meta data-server-rendered="true" name="twitter:title" content="${safeSocialTitle}">
     <meta data-server-rendered="true" name="twitter:description" content="${safeDescription}">
     <meta data-server-rendered="true" name="twitter:image" content="${safeImageUrl}">
-    <meta data-server-rendered="true" name="twitter:image:alt" content="${safeDisplayName}">
+    <meta data-server-rendered="true" name="twitter:image:alt" content="${safeDisplayName}">${safeImageUrl === escapeHtml(fallbackImageUrl) ? `
     <meta data-server-rendered="true" name="twitter:image:width" content="1024">
-    <meta data-server-rendered="true" name="twitter:image:height" content="512">
+    <meta data-server-rendered="true" name="twitter:image:height" content="512">` : ''}
     <link data-server-rendered="true" rel="canonical" href="${safeCanonicalUrl}">
     <script data-server-rendered="true" type="application/ld+json">${safeJsonLdString(pageJsonLd)}</script>
     <script data-server-rendered="true" type="application/ld+json">${safeJsonLdString(organizationJsonLd)}</script>

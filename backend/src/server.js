@@ -138,8 +138,9 @@ app.use(helmet({
       // Allow both http: and https: for external images (mobile compatibility)
       // HTTP URLs are normalized to HTTPS at storage time via normalizeImageUrl()
       imgSrc: ["'self'", "data:", "https:", "http:", "blob:"],
+      mediaSrc: ["'self'", "https:", "blob:"],
       connectSrc: ["'self'", "https://api.gbif.org", "https://*.tile.openstreetmap.org"],
-      frameSrc: ["'none'"],
+      frameSrc: ["'self'", "https://www.youtube-nocookie.com", "https://www.youtube.com", "https://player.vimeo.com"],
     },
   },
   crossOriginEmbedderPolicy: false, // Allow loading external images (GBIF, OSM)

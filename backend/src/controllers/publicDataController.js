@@ -1,10 +1,11 @@
 const { pool } = require('../config/db');
 const xlsx = require('xlsx');
+const { buildDwcaZipBuffer } = require('../utils/dwcaBuilder');
 
 /**
  * Public Data Dump endpoint for researchers.
- * GET /api/public/data-dump?format=json|csv
- * Returns all published species records in clean JSON or CSV format.
+ * GET /api/public/data-dump?format=json|csv|dwca
+ * Returns all published species records in JSON, CSV, or Darwin Core Archive (DwCA) ZIP format.
  */
 async function getPublicDataDump(req, res) {
   try {
@@ -15,6 +16,7 @@ async function getPublicDataDump(req, res) {
         category, origin, description, habitat, conservation_status,
         conservation_status_year, bd_conservation_status, bd_conservation_status_year,
         residency_status, location_coordinates, external_links, "references",
+        video_url, audio_url, audio_credit,
         status, published_at, created_at, updated_at
        FROM species
        WHERE status = 'published'
@@ -72,6 +74,9 @@ async function getPublicDataDump(req, res) {
       habitat: s.habitat,
       taxonomy: taxonomyMap[s.id] || null,
       images: imagesMap[s.id] || [],
+      video_url: s.video_url || null,
+      audio_url: s.audio_url || null,
+      audio_credit: s.audio_credit || null,
       location_coordinates: s.location_coordinates,
       external_links: s.external_links,
       references: s.references,
@@ -83,6 +88,14 @@ async function getPublicDataDump(req, res) {
 
     const format = (req.query.format || 'json').toLowerCase();
     const dateStr = new Date().toISOString().slice(0, 10);
+
+    if (format === 'dwca') {
+      const siteOrigin = process.env.PUBLIC_SITE_URL || 'https://ffdb.bd';
+      const zipBuf = buildDwcaZipBuffer(dumpData, siteOrigin);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="ffdb-dwca-${dateStr}.zip"`);
+      return res.send(zipBuf);
+    }
 
     if (format === 'csv') {
       const rows = dumpData.map(s => ({
@@ -109,6 +122,9 @@ async function getPublicDataDump(req, res) {
         bd_conservation_status_year: s.bd_conservation_status_year || '',
         primary_image: s.images.find(img => img.is_primary)?.image_url || s.images[0]?.image_url || '',
         images: JSON.stringify(s.images),
+        video_url: s.video_url || '',
+        audio_url: s.audio_url || '',
+        audio_credit: s.audio_credit || '',
         location_coordinates: JSON.stringify(s.location_coordinates || []),
         external_links: JSON.stringify(s.external_links || {}),
         references: JSON.stringify(s.references || []),

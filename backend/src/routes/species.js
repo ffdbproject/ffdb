@@ -19,15 +19,15 @@ const {
   checkNameAvailability,
 } = require('../controllers/speciesController');
 const { adminAuth, requireContributor } = require('../middleware/adminAuth');
-const { contributeLimiter } = require('../middleware/rateLimiter');
+const { apiLimiter, contributeLimiter } = require('../middleware/rateLimiter');
 
 // --- Public Routes ---
 
 // GET /api/species           -- List species (paginated, filtered)
 router.get('/', getAllSpecies);
 
-// GET /api/species/check-name -- Real-time check if scientific name exists
-router.get('/check-name', requireContributor, checkNameAvailability);
+// GET /api/species/check-name -- Real-time check if scientific name exists (rate-limited)
+router.get('/check-name', apiLimiter, checkNameAvailability);
 
 // GET /api/species/stats/overview -- Dashboard statistics
 // NOTE: This MUST be before /:id to avoid "stats" being parsed as an ID

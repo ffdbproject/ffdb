@@ -8,6 +8,7 @@
 // ============================================================
 
 import { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { speciesAPI } from '../services/api';
 
@@ -23,6 +24,7 @@ const EMPTY_FORM = {
 };
 
 export default function ContributePage() {
+  const location = useLocation();
   const siteOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const pageJsonLd = {
     '@context': 'https://schema.org',
@@ -32,7 +34,19 @@ export default function ContributePage() {
     description: 'Contribute new species data to the Flora and Fauna Database of Bangladesh.',
   };
 
-  const [formData, setFormData] = useState({ ...EMPTY_FORM, taxonomy: { ...EMPTY_FORM.taxonomy } });
+  const [formData, setFormData] = useState(() => {
+    const params = new URLSearchParams(location.search || '');
+    const prefillSci = (params.get('scientific_name') || '').trim().slice(0, 120);
+    const prefillEng = (params.get('english_name') || '').trim().slice(0, 120);
+    const prefillCat = params.get('category');
+    return {
+      ...EMPTY_FORM,
+      scientific_name: prefillSci,
+      english_name: prefillEng,
+      category: prefillCat === 'fauna' || prefillCat === 'flora' ? prefillCat : EMPTY_FORM.category,
+      taxonomy: { ...EMPTY_FORM.taxonomy },
+    };
+  });
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');

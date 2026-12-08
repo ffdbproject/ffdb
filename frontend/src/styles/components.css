@@ -1231,6 +1231,29 @@
   line-height: 1.4;
 }
 
+.species-audio-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.species-audio-spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid var(--border-color);
+  border-top-color: var(--accent-primary);
+  animation: sd-spin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+.species-audio-error {
+  color: #dc2626;
+}
+
 .species-detail-info {
   flex: 1;
 }

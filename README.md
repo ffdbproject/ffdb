@@ -262,7 +262,6 @@ Interactive documentation is available at `/api-docs`.
 For biodiversity research and notebooks with built-in local caching and polite rate limiting:
 - **Python (`pyffdb`):** [github.com/ffdbproject/pyffdb](https://github.com/ffdbproject/pyffdb) (`pip install git+https://github.com/ffdbproject/pyffdb.git`)
 - **R (`rffdb`):** [github.com/ffdbproject/rffdb](https://github.com/ffdbproject/rffdb) (`remotes::install_github("ffdbproject/rffdb")`)
-
 | `GET` | `/api/team` | Public | List active team members |
 | `POST` | `/api/reports` | Public | Submit a problem or feedback report |
 | `POST` | `/api/admin/login` | Public | Login with admin or contributor API key |
@@ -271,6 +270,7 @@ For biodiversity research and notebooks with built-in local caching and polite r
 | `POST` | `/api/admin/database/import` | Admin | Bulk database import |
 | `POST` | `/api/admin/enrich/:id` | Protected | Auto-enrich species with Wikipedia and GBIF data |
 | `POST` | `/api/species/:id/upload` | Protected | Upload species image (supports `image_credit` and `sex`: male, female, both) |
+
 ---
 
 ## Production Deployment

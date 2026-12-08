@@ -252,8 +252,14 @@ Interactive documentation is available at `/api-docs`.
 ### Official Client Packages (`pyffdb` & `rffdb`)
 
 For biodiversity research and notebooks with built-in local caching and polite rate limiting:
+
 - **Python (`pyffdb`):** [github.com/ffdbproject/pyffdb](https://github.com/ffdbproject/pyffdb) (`pip install git+https://github.com/ffdbproject/pyffdb.git`)
 - **R (`rffdb`):** [github.com/ffdbproject/rffdb](https://github.com/ffdbproject/rffdb) (`remotes::install_github("ffdbproject/rffdb")`)
+
+### API Endpoints
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
 | `GET` | `/api/team` | Public | List active team members |
 | `POST` | `/api/reports` | Public | Submit a problem or feedback report |
 | `POST` | `/api/admin/login` | Public | Login with admin or contributor API key |

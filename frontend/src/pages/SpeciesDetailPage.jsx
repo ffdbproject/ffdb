@@ -310,6 +310,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
   const [lightboxHighLoaded, setLightboxHighLoaded] = useState(false);
   const [lightboxHighFailed, setLightboxHighFailed] = useState(false);
   const [videoModalOpen, setVideoModalOpen] = useState(false);
+  const [videoLoading, setVideoLoading] = useState(true);
   const [audioLoading, setAudioLoading] = useState(false);
   const [audioError, setAudioError] = useState(false);
   const [lightboxScale, setLightboxScale] = useState(1);
@@ -470,6 +471,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
 
   useEffect(() => {
     if (!videoModalOpen) return undefined;
+    setVideoLoading(true);
     const onKeyDown = (e) => {
       if (e.key === 'Escape') setVideoModalOpen(false);
     };
@@ -1172,15 +1174,31 @@ export default function SpeciesDetailPage({ isPreview = false }) {
           </button>
         </div>
         <div className="video-modal-player">
+          {videoLoading && (
+            <div className="video-modal-loading" role="status" aria-label="Loading video">
+              <span className="video-modal-spinner" aria-hidden="true" />
+            </div>
+          )}
           {parsedVideo.kind === 'iframe' ? (
             <iframe
               src={parsedVideo.src}
               title={`Video of ${displayName}`}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               allowFullScreen
+              onLoad={() => setVideoLoading(false)}
             />
           ) : (
-            <video src={parsedVideo.src} controls autoPlay playsInline />
+            <video
+              src={parsedVideo.src}
+              controls
+              autoPlay
+              playsInline
+              onLoadStart={() => setVideoLoading(true)}
+              onCanPlay={() => setVideoLoading(false)}
+              onPlaying={() => setVideoLoading(false)}
+              onWaiting={() => setVideoLoading(true)}
+              onError={() => setVideoLoading(false)}
+            />
           )}
         </div>
       </div>
@@ -1528,6 +1546,9 @@ export default function SpeciesDetailPage({ isPreview = false }) {
           {/* Animal Sound / Audio player */}
           {hasAudio && (
             <div className="species-audio-card">
+              {audioLoading && (
+                <div className="species-audio-progress" role="status" aria-label="Loading audio" />
+              )}
               <audio
                 key={species.audio_url}
                 controls
@@ -1549,12 +1570,6 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                 }}
                 style={{ width: '100%', height: '36px' }}
               />
-              {audioLoading && (
-                <div className="species-audio-status" role="status">
-                  <span className="species-audio-spinner" aria-hidden="true" />
-                  <span>Loading audio...</span>
-                </div>
-              )}
               {!audioLoading && audioError && (
                 <div className="species-audio-status species-audio-error" role="alert">
                   Unable to load audio from external source.

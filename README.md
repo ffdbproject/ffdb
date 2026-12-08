@@ -271,7 +271,6 @@ For biodiversity research and notebooks with built-in local caching and polite r
 | `POST` | `/api/admin/database/import` | Admin | Bulk database import |
 | `POST` | `/api/admin/enrich/:id` | Protected | Auto-enrich species with Wikipedia and GBIF data |
 | `POST` | `/api/species/:id/upload` | Protected | Upload species image (supports `image_credit` and `sex`: male, female, both) |
-
 ---
 
 ## Production Deployment

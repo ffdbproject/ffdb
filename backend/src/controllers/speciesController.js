@@ -686,26 +686,26 @@ async function buildSpeciesDetailResponse(species) {
     };
   }));
 
-  // Fetch Next and Previous species (for published species)
+  // Fetch Next and Previous species by public_id (for published species)
   let previous_species = null;
   let next_species = null;
-  if (species.status === 'published') {
+  if (species.status === 'published' && species.public_id != null) {
     const npQuery = `
       (
         SELECT id, public_id, scientific_name, english_name, 'previous' as rel
         FROM species
-        WHERE status = 'published' AND id < $1
-        ORDER BY id DESC LIMIT 1
+        WHERE status = 'published' AND public_id IS NOT NULL AND public_id < $1
+        ORDER BY public_id DESC LIMIT 1
       )
       UNION ALL
       (
         SELECT id, public_id, scientific_name, english_name, 'next' as rel
         FROM species
-        WHERE status = 'published' AND id > $1
-        ORDER BY id ASC LIMIT 1
+        WHERE status = 'published' AND public_id IS NOT NULL AND public_id > $1
+        ORDER BY public_id ASC LIMIT 1
       )
     `;
-    const npResult = await pool.query(npQuery, [species.id]);
+    const npResult = await pool.query(npQuery, [species.public_id]);
     previous_species = npResult.rows.find(r => r.rel === 'previous') || null;
     next_species = npResult.rows.find(r => r.rel === 'next') || null;
     if (previous_species) {

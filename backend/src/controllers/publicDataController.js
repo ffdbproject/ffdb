@@ -2,13 +2,15 @@ const { pool } = require('../config/db');
 const xlsx = require('xlsx');
 const { buildDwcaZipBuffer } = require('../utils/dwcaBuilder');
 
-/**
- * Public Data Dump endpoint for researchers.
- * GET /api/public/data-dump?format=json|csv|dwca
- * Returns all published species records in JSON, CSV, or Darwin Core Archive (DwCA) ZIP format.
- */
-async function getPublicDataDump(req, res) {
-  try {
+// Short in-memory cache so repeated researcher/SDK dump downloads
+// don't re-query PostgreSQL or rebuild CSV/DwCA buffers every time.
+const DUMP_CACHE_TTL = 15 * 60 * 1000; // 15 minutes
+let cachedDump = null; // { timestamp, dumpData, exportedAt }
+
+async function loadPublishedDumpData() {
+  if (cachedDump && (Date.now() - cachedDump.timestamp < DUMP_CACHE_TTL)) {
+    return cachedDump;
+  }
     // 1. Query only published species
     const speciesRes = await pool.query(
       `SELECT
@@ -86,8 +88,25 @@ async function getPublicDataDump(req, res) {
       updated_at: s.updated_at
     }));
 
+  cachedDump = {
+    timestamp: Date.now(),
+    exportedAt: new Date().toISOString(),
+    dumpData,
+  };
+  return cachedDump;
+}
+
+/**
+ * Public Data Dump endpoint for researchers.
+ * GET /api/public/data-dump?format=json|csv|dwca
+ * Returns all published species records in JSON, CSV, or Darwin Core Archive (DwCA) ZIP format.
+ */
+async function getPublicDataDump(req, res) {
+  try {
+    const { dumpData, exportedAt } = await loadPublishedDumpData();
     const format = (req.query.format || 'json').toLowerCase();
     const dateStr = new Date().toISOString().slice(0, 10);
+    res.setHeader('Cache-Control', 'public, max-age=900, stale-while-revalidate=1800');
 
     if (format === 'dwca') {
       const siteOrigin = process.env.PUBLIC_SITE_URL || 'https://ffdb.bd';
@@ -150,7 +169,7 @@ async function getPublicDataDump(req, res) {
       meta: {
         title: "Flora and Fauna Database of Bangladesh (FFDB) Public Dataset",
         license: "https://creativecommons.org/licenses/by/4.0/",
-        exported_at: new Date().toISOString(),
+        exported_at: exportedAt,
         total_records: dumpData.length
       },
       data: dumpData

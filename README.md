@@ -248,14 +248,6 @@ Interactive documentation is available at `/api-docs`.
 | `GET` | `/api/search?q=tiger` | Public | Omni-search across scientific, English, and Bangla names |
 | `GET` | `/api/public/data-dump` | Public | Bulk export of published dataset (`format=json`, `csv`, or `dwca` Darwin Core Archive) |
 | `GET` | `/api/image-proxy` | Public | Same-origin image proxy for allowlisted external species media |
-| `GET` | `/api/team` | Public | List active team members |
-| `POST` | `/api/reports` | Public | Submit a problem or feedback report |
-| `POST` | `/api/admin/login` | Public | Login with admin or contributor API key |
-| `GET` | `/api/admin/me` | Protected | Current session profile & permissions |
-| `GET` | `/api/admin/database/export` | Admin | Full database export (`format=json\|csv\|xlsx`) |
-| `POST` | `/api/admin/database/import` | Admin | Bulk database import |
-| `POST` | `/api/admin/enrich/:id` | Protected | Auto-enrich species with Wikipedia and GBIF data |
-| `POST` | `/api/species/:id/upload` | Protected | Upload species image (supports `image_credit` and `sex`: male, female, both) |
 
 ### Official Client Packages (`pyffdb` & `rffdb`)
 
@@ -270,6 +262,33 @@ For biodiversity research and notebooks with built-in local caching and polite r
 | `POST` | `/api/admin/database/import` | Admin | Bulk database import |
 | `POST` | `/api/admin/enrich/:id` | Protected | Auto-enrich species with Wikipedia and GBIF data |
 | `POST` | `/api/species/:id/upload` | Protected | Upload species image (supports `image_credit` and `sex`: male, female, both) |
+
+---
+
+## Image Sex Identification
+
+FFDB supports optional male/female tagging on a per-image basis — useful for sexually dimorphic fauna (birds, butterflies, spiders, etc.) and dioecious flora.
+
+**Supported values:** `male`, `female`, `both` (or `null` for unspecified).
+
+### Database
+
+The `images` table includes a nullable `sex VARCHAR(20)` column. Run the migration if upgrading from an earlier version:
+
+```bash
+psql -d ffdb -f backend/src/db/migration_add_image_sex.sql
+```
+
+### Admin UI
+
+- **Featured Image Sex** dropdown on the add/edit species form.
+- **Additional Image Sex** textarea (one per line, matching additional image URLs line-by-line).
+
+### Public Display
+
+- Monochrome SVG icon overlay at **bottom-right** of the main image, gallery cards, and lightbox.
+- Compact icon badge on thumbnail strip buttons.
+- Untagged images show no indicator.
 
 ---
 

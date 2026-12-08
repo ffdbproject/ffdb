@@ -1205,14 +1205,40 @@
   border: 0;
 }
 
+.video-modal-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  pointer-events: none;
+}
+
+.video-modal-spinner {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.22);
+  border-top-color: #fff;
+  animation: sd-spin 0.75s linear infinite;
+}
+
 /* ---- Animal Sound / Audio Card ---- */
 .species-audio-card {
+  position: relative;
+  overflow: hidden;
   padding: 10px 12px;
   background: var(--bg-secondary);
   border-top: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+[data-theme="dark"] .species-audio-card audio {
+  color-scheme: dark;
 }
 
 .species-audio-header {
@@ -1231,6 +1257,44 @@
   line-height: 1.4;
 }
 
+.species-audio-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  overflow: hidden;
+  background: transparent;
+  pointer-events: none;
+}
+
+.species-audio-progress::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -40%;
+  width: 40%;
+  background: var(--accent-primary);
+  border-radius: 999px;
+  animation: species-audio-indeterminate 1.1s ease-in-out infinite;
+}
+
+@keyframes species-audio-indeterminate {
+  0% {
+    left: -40%;
+    width: 40%;
+  }
+  50% {
+    left: 35%;
+    width: 45%;
+  }
+  100% {
+    left: 100%;
+    width: 40%;
+  }
+}
+
 .species-audio-status {
   display: inline-flex;
   align-items: center;
@@ -1238,16 +1302,6 @@
   font-size: 12px;
   color: var(--text-muted);
   line-height: 1.3;
-}
-
-.species-audio-spinner {
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  border: 2px solid var(--border-color);
-  border-top-color: var(--accent-primary);
-  animation: sd-spin 0.7s linear infinite;
-  flex-shrink: 0;
 }
 
 .species-audio-error {

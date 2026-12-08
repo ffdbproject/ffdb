@@ -8,6 +8,7 @@
    ============================================================ */
 
 :root {
+  color-scheme: light;
   /* --- Backgrounds --- */
   --bg-primary: #f8faf8;
   --bg-secondary: #f0f4f0;
@@ -81,6 +82,7 @@
    Dark Mode Theme
    ============================================================ */
 [data-theme="dark"] {
+  color-scheme: dark;
   /* --- Backgrounds --- */
   --bg-primary: #121413;
   --bg-secondary: #1a1d1b;

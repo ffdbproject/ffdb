@@ -116,11 +116,14 @@ async function fetchWikimediaCommonsMetadata(imageUrl) {
     const author = stripHtml(ext.Artist?.value || ext.Credit?.value || ext.Creator?.value || '');
     const license = stripHtml(ext.LicenseShortName?.value || ext.UsageTerms?.value || ext.License?.value || '');
     const rightsHolder = stripHtml(ext.Copyrighted?.value || ext.ImageDescription?.value || ext.AttributionRequired?.value || '');
+    const description = stripHtml(ext.ImageDescription?.value || '');
 
     return {
       creator: author || null,
       rightsHolder: rightsHolder || 'Wikimedia Commons',
       license: license || 'Unknown license',
+      description,
+      sex: detectImageSex(`${fileName} ${description}`),
       source: 'Wikimedia Commons',
     };
   } catch (err) {
@@ -236,19 +239,52 @@ function parseIucnCategoryFromText(text) {
   return null;
 }
 
-function isSpeciesMatchingFilename(fileName, scientificName) {
+function detectImageSex(text) {
+  const s = normalizeText(text);
+  if (!s) return null;
+  const hasFemale = /\bfemales?\b|♀/i.test(s) && !/\bfemale[- ]like\b/i.test(s);
+  const hasMale = /\bmales?\b|♂/i.test(s) && !/\bmale[- ]like\b/i.test(s);
+  if (hasMale && hasFemale) return 'both';
+  if (hasFemale) return 'female';
+  if (hasMale) return 'male';
+  return null;
+}
+
+function isCandidateWikiPhotoFilename(fileName) {
   const cleanFile = String(fileName || '').toLowerCase();
   if (!cleanFile || !/\.(jpe?g|png|webp)$/i.test(cleanFile)) return false;
   if (/(map|range|distribution|cladogram|diagram|logo|icon|commons|wikispecies|stamp|flag|iucn|status)/i.test(cleanFile)) {
     return false;
   }
-  const parts = normalizeText(scientificName).toLowerCase().split(' ').filter(Boolean);
-  if (parts.length < 2) return false;
-  const [genus, epithet] = parts;
-  return cleanFile.includes(genus) && cleanFile.includes(epithet);
+  return true;
 }
 
-async function fetchAdditionalWikipediaImages(pageTitle, scientificName, primaryUrl, maxAdditional = 2) {
+function isSpeciesMatchingText(text, scientificName, commonName = '') {
+  const normalized = normalizeText(text).toLowerCase().replace(/[_-]+/g, ' ');
+  if (!normalized) return false;
+  const parts = normalizeText(scientificName).toLowerCase().split(' ').filter(Boolean);
+  if (parts.length >= 2) {
+    const [genus, epithet] = parts;
+    if (normalized.includes(genus) && normalized.includes(epithet)) return true;
+    const abbrevRegex = new RegExp(`\\b${genus[0]}\\.?\\s+${epithet}\\b`, 'i');
+    if (abbrevRegex.test(normalized)) return true;
+  }
+  if (commonName) {
+    const commonWords = normalizeText(commonName)
+      .toLowerCase()
+      .split(/[\s-]+/)
+      .filter((w) => w.length >= 3);
+    if (commonWords.length >= 2 && commonWords.every((w) => normalized.includes(w))) {
+      return true;
+    }
+    if (commonWords.length === 1 && commonWords[0].length >= 4 && normalized.includes(commonWords[0])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function fetchAdditionalWikipediaImages(pageTitle, scientificName, commonName, primaryUrl, maxAdditional = 2) {
   if (!pageTitle || maxAdditional <= 0) return [];
   try {
     const listParams = new URLSearchParams({
@@ -262,23 +298,23 @@ async function fetchAdditionalWikipediaImages(pageTitle, scientificName, primary
     });
     const listData = await fetchJSON(`https://en.wikipedia.org/w/api.php?${listParams.toString()}`, 12000);
     const page = Object.values(listData?.query?.pages || {})[0];
-    const imageTitles = (page?.images || [])
-      .map((img) => img.title)
-      .filter((t) => typeof t === 'string' && isSpeciesMatchingFilename(t.replace(/^File:/i, ''), scientificName));
-
-    if (imageTitles.length === 0) return [];
-
     const primaryFile = extractWikimediaFileName(primaryUrl).toLowerCase();
-    const filteredTitles = imageTitles.filter((t) => {
-      const clean = t.replace(/^File:/i, '').replace(/_/g, ' ').trim().toLowerCase();
-      return !primaryFile || clean !== primaryFile;
-    }).slice(0, maxAdditional * 2);
+    const candidateTitles = (page?.images || [])
+      .map((img) => img.title)
+      .filter((t) => {
+        if (typeof t !== 'string') return false;
+        const fileName = t.replace(/^File:/i, '');
+        if (!isCandidateWikiPhotoFilename(fileName)) return false;
+        const clean = fileName.replace(/_/g, ' ').trim().toLowerCase();
+        return !primaryFile || clean !== primaryFile;
+      })
+      .slice(0, 15);
 
-    if (filteredTitles.length === 0) return [];
+    if (candidateTitles.length === 0) return [];
 
     const infoParams = new URLSearchParams({
       action: 'query',
-      titles: filteredTitles.join('|'),
+      titles: candidateTitles.join('|'),
       prop: 'imageinfo',
       iiprop: 'url|extmetadata',
       iiurlwidth: '960',
@@ -296,15 +332,22 @@ async function fetchAdditionalWikipediaImages(pageTitle, scientificName, primary
       if (!url) continue;
       const fname = extractWikimediaFileName(url).toLowerCase();
       if (fname && seenFiles.has(fname)) continue;
-      if (fname) seenFiles.add(fname);
 
       const ext = info?.extmetadata || {};
+      const description = stripHtml(ext.ImageDescription?.value || '');
+      const matchesFilename = isSpeciesMatchingText(fname, scientificName, commonName);
+      const isComparisonCaption = /\b(similar to|unlike|compared with|related species)\b/i.test(description);
+      const matchesDescription = !isComparisonCaption && isSpeciesMatchingText(description, scientificName, commonName);
+      if (!matchesFilename && !matchesDescription) continue;
+
+      if (fname) seenFiles.add(fname);
       const creator = stripHtml(ext.Artist?.value || ext.Credit?.value || ext.Creator?.value || '');
       const license = stripHtml(ext.LicenseShortName?.value || ext.UsageTerms?.value || ext.License?.value || '');
-      const rightsHolder = stripHtml(ext.Copyrighted?.value || ext.ImageDescription?.value || ext.AttributionRequired?.value || '');
+      const rightsHolder = stripHtml(ext.Copyrighted?.value || description || ext.AttributionRequired?.value || '');
 
       extras.push({
         url,
+        sex: detectImageSex(`${fname} ${description}`),
         source: 'Wikimedia Commons',
         license: license || 'CC-BY-SA',
         creator: creator || null,
@@ -331,11 +374,10 @@ async function fetchFromWikipedia(scientificName) {
   const decodedTitle = scientificName.replace(/\s+/g, '_');
   const title = encodeURIComponent(decodedTitle);
   try {
-    const [summaryRes, extLinksRes, htmlRes, extraImgsRes] = await Promise.allSettled([
+    const [summaryRes, extLinksRes, htmlRes] = await Promise.allSettled([
       fetchJSON(`${WIKIPEDIA_SUMMARY}${title}`, 15000),
       fetchJSON(`https://en.wikipedia.org/w/api.php?action=query&prop=extlinks&titles=${title}&redirects=1&format=json&ellimit=500`, 15000),
       fetchText(`${WIKIPEDIA_HTML}${title}`, 15000),
-      fetchAdditionalWikipediaImages(decodedTitle, scientificName, '', 2),
     ]);
 
     let description = null;
@@ -510,12 +552,12 @@ async function fetchFromWikipedia(scientificName) {
     }
 
     const primaryFile = extractWikimediaFileName(thumbnail).toLowerCase();
-    const additionalImages = (extraImgsRes.status === 'fulfilled' && Array.isArray(extraImgsRes.value))
-      ? extraImgsRes.value.filter((img) => {
-          const f = extractWikimediaFileName(img.url).toLowerCase();
-          return !primaryFile || !f || f !== primaryFile;
-        }).slice(0, 2)
-      : [];
+    const additionalImages = (await fetchAdditionalWikipediaImages(decodedTitle, scientificName, englishName || '', thumbnail || '', 2))
+      .filter((img) => {
+        const f = extractWikimediaFileName(img.url).toLowerCase();
+        return !primaryFile || !f || f !== primaryFile;
+      })
+      .slice(0, 2);
 
     return {
       description,
@@ -952,10 +994,39 @@ async function fetchFromiNaturalist(scientificName) {
     const results = Array.isArray(data.results) ? data.results : [];
     // Find exact match
     const match = results.find(r => r.name.toLowerCase() === scientificName.toLowerCase());
-    if (match) {
-      return `https://www.inaturalist.org/taxa/${match.id}`;
+    if (!match) return null;
+
+    const rawPhotos = [];
+    if (match.default_photo) rawPhotos.push(match.default_photo);
+    if (Array.isArray(match.taxon_photos)) {
+      for (const tp of match.taxon_photos) {
+        if (tp?.photo) rawPhotos.push(tp.photo);
+      }
     }
-    return null;
+
+    const seenUrls = new Set();
+    const images = [];
+    for (const p of rawPhotos) {
+      const url = p.medium_url || p.url || p.large_url || null;
+      if (!url || seenUrls.has(url)) continue;
+      seenUrls.add(url);
+      const attribution = normalizeText(p.attribution || '');
+      const license = normalizeLicenseLabel(p.license_code || '');
+      images.push({
+        url: String(url).replace(/^http:\/\//i, 'https://'),
+        sex: detectImageSex(attribution),
+        source: 'iNaturalist',
+        license: license || null,
+        creator: attribution || null,
+        image_credit: attribution || (license ? `iNaturalist (${license})` : 'iNaturalist'),
+      });
+      if (images.length >= 3) break;
+    }
+
+    return {
+      url: `https://www.inaturalist.org/taxa/${match.id}`,
+      images,
+    };
   } catch (err) {
     console.error(`[Enrichment] iNaturalist lookup failed for "${scientificName}": ${err.message}`);
     return null;
@@ -1201,8 +1272,9 @@ async function enrichByScientificName(scientificName) {
   }
 
   // Fallback to iNaturalist
-  if (!result.external_links.inaturalist && inatResult.status === 'fulfilled' && inatResult.value) {
-    result.external_links.inaturalist = inatResult.value;
+  const inatData = inatResult.status === 'fulfilled' ? inatResult.value : null;
+  if (!result.external_links.inaturalist && inatData?.url) {
+    result.external_links.inaturalist = inatData.url;
   }
 
   // Fallback: if Wikidata did not provide an EOL link, try the EOL search API
@@ -1258,6 +1330,7 @@ async function enrichByScientificName(scientificName) {
           : null;
         result.images.push({
           url: wiki.thumbnail,
+          sex: commonsMeta?.sex || detectImageSex(wiki.thumbnail),
           source: commonsMeta?.source || 'Wikipedia',
           license: commonsMeta?.license || 'CC-BY-SA 3.0',
           creator: commonsMeta?.creator || null,
@@ -1371,6 +1444,13 @@ async function enrichByScientificName(scientificName) {
       console.error(`[Enrichment] GBIF fetch failed:`, err.message);
       // Return partial results (images from Wikipedia if any)
     }
+  }
+
+  // Fallback to iNaturalist taxon photos if both Wikipedia and GBIF returned 0 images
+  if (result.images.length === 0 && Array.isArray(inatData?.images) && inatData.images.length > 0) {
+    result.images.push(...inatData.images);
+    result.sources.push({ type: 'inaturalist', url: inatData.url || 'https://www.inaturalist.org' });
+    console.log(`[Enrichment] iNaturalist fallback: got ${inatData.images.length} images`);
   }
 
   if (result.images.length > 0) {

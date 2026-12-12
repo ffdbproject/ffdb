@@ -280,7 +280,7 @@ status, published_at, created_at, updated_at`}</code></pre>
             <li><strong>External API requests:</strong> 500 requests per hour per IP.</li>
             <li><strong>Bulk Data Dump:</strong> 10 dataset downloads per hour per IP.</li>
             <li><strong>Response headers:</strong> Track your remaining quota using <code>RateLimit-Limit</code>, <code>RateLimit-Remaining</code>, and <code>RateLimit-Reset</code> headers.</li>
-            <li><strong>Researcher Access:</strong> For heavy research tasks, prefer downloading the bulk dataset (JSON/CSV) at <code>/api/public/data-dump</code> instead of calling live endpoints repeatedly.</li>
+            <li><strong>Researcher Access:</strong> For heavy research tasks, prefer downloading the bulk dataset (JSON, CSV, or DwCA) at <code>/api/public/data-dump</code> — or use the official <code>pyffdb</code> / <code>rffdb</code> packages, which cache the bulk dataset locally.</li>
           </ul>
         </section>
 
@@ -295,6 +295,41 @@ status, published_at, created_at, updated_at`}</code></pre>
           </ul>
         </section>
       </div>
+
+      <section className="docs-card">
+        <h2>Python &amp; R Packages (<code>pyffdb</code> &amp; <code>rffdb</code>)</h2>
+        <p style={{ color: 'var(--text-secondary)', marginBottom: '12px' }}>
+          Official research packages with built-in disk caching, polite rate limiting, offline dataset loading (<code>/api/public/data-dump?format=json</code>), and example notebooks.
+        </p>
+        <div className="docs-grid" style={{ marginBottom: 0 }}>
+          <div>
+            <h3 style={{ fontSize: '15px', marginBottom: '8px' }}>
+              Python —{' '}
+              <a href="https://github.com/ffdbproject/pyffdb" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)' }}>
+                pyffdb
+              </a>
+            </h3>
+            <pre className="docs-code-block"><code>{`pip install "pyffdb[pandas] @ git+https://github.com/ffdbproject/pyffdb.git"
+
+import pyffdb as ffdb
+df = ffdb.load_dataset(as_dataframe=True)
+print(df[df["conservation_status"] == "EN"][["public_id", "scientific_name"]])`}</code></pre>
+          </div>
+          <div>
+            <h3 style={{ fontSize: '15px', marginBottom: '8px' }}>
+              R —{' '}
+              <a href="https://github.com/ffdbproject/rffdb" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)' }}>
+                rffdb
+              </a>
+            </h3>
+            <pre className="docs-code-block"><code>{`remotes::install_github("ffdbproject/rffdb")
+
+library(rffdb)
+df <- ffdb_load_dataset()
+subset(df, conservation_status == "EN")[, c("public_id", "scientific_name")]`}</code></pre>
+          </div>
+        </div>
+      </section>
 
       {endpointGroups.map((group) => (
         <section className="docs-card" key={group.title}>

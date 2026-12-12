@@ -18,6 +18,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { speciesAPI, gbifAPI, authAPI, teamAPI, noticeAPI } from '../services/api';
 import SafeImage from '../components/SafeImage';
+import RichTextEditor from '../components/RichTextEditor';
 import LoadingSpinner from './_SharedLoading';
 import AdminHeader from '../components/AdminHeader';
 import { preloadRoute } from '../utils/routePreload';
@@ -259,7 +260,7 @@ function DashboardTab({ userRole = 'admin' }) {
             { step: '2', title: 'Enrich & Verify', desc: 'Use Auto-Enrich and add Bangla names, habitat, and coordinates.' },
             { step: '3', title: 'Submit for Review', desc: 'Send your draft to admins for verification and publishing.' },
           ] : [
-            { step: '1', title: 'Import from GBIF', desc: 'Search the global database and import species data.' },
+            { step: '1', title: 'Add New Species', desc: 'Create a draft entry with scientific name, taxonomy, and photos.' },
             { step: '2', title: 'Edit & Enrich', desc: 'Add Bangla names, habitat info, and local coordinates.' },
             { step: '3', title: 'Review & Publish', desc: 'Submit for review, then approve to publish live.' },
           ]).map((s) => (
@@ -2033,16 +2034,19 @@ function SpeciesFormModal({ formData, setFormData, pendingImages, setPendingImag
       setFormData((prev) => {
         const newTaxonomy = { ...prev.taxonomy };
         if (s.taxonomy) {
-          ['kingdom', 'phylum', 'class', 'order', 'family', 'genus'].forEach(level => {
+          ['kingdom', 'phylum', 'class', 'order', 'family', 'genus', 'taxonomic_authority', 'authority_year'].forEach(level => {
             if (s.taxonomy[level]) newTaxonomy[level] = s.taxonomy[level];
           });
         }
         return {
           ...prev,
+          english_name: s.english_name || prev.english_name,
+          bengali_name: s.bengali_name || prev.bengali_name,
           description: s.description || prev.description,
           habitat: s.habitat || prev.habitat,
           location_coordinates: (s.location_coordinates && s.location_coordinates.length > 0) ? s.location_coordinates : prev.location_coordinates,
           conservation_status: s.conservation_status || prev.conservation_status,
+          conservation_status_year: s.conservation_status_year || prev.conservation_status_year,
           taxonomy: newTaxonomy,
           external_links: Object.keys(s.external_links || {}).length > 0 ? s.external_links : prev.external_links,
           references: s.references || prev.references,
@@ -2054,7 +2058,9 @@ function SpeciesFormModal({ formData, setFormData, pendingImages, setPendingImag
 
       const images = s.images || [];
       const primary = images.find((img) => img.is_primary) || images[0];
-      const additional = images.filter((img) => !img.is_primary);
+      const additional = images.filter(
+        (img) => img !== primary && img.id !== primary?.id && img.image_url !== primary?.image_url
+      );
       setFormData((prev) => ({
         ...prev,
         featured_image_url: primary?.image_url || prev.featured_image_url,
@@ -2330,14 +2336,12 @@ function SpeciesFormModal({ formData, setFormData, pendingImages, setPendingImag
           </div>
 
           <div className="form-group">
-            <label htmlFor="form-references">References (HTML/Text)</label>
-            <textarea
+            <label htmlFor="form-references">References</label>
+            <RichTextEditor
               id="form-references"
-              className="form-control"
               value={formData.references}
-              onChange={(e) => updateField('references', e.target.value)}
+              onChange={(val) => updateField('references', val)}
               placeholder="Source links, research papers, etc."
-              rows={4}
             />
           </div>
 

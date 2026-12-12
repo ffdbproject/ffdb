@@ -5,7 +5,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useParams, Link, useLocation } from 'react-router-dom';
+import { useParams, Link, useLocation, useNavigate } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 
 const CONSERVATION_STATUS_LABELS = {
@@ -22,6 +22,8 @@ const CONSERVATION_STATUS_LABELS = {
 };
 import { speciesAPI, resolveAssetUrl, authAPI } from '../services/api';
 import SafeImage from '../components/SafeImage';
+import ImagePlaceholder from '../components/ImagePlaceholder';
+import RichTextEditor from '../components/RichTextEditor';
 import SexIcon from '../components/SexIcon';
 import { getImageSexMeta } from '../utils/imageSex';
 import { parseVideoSource, isSafeAudioUrl } from '../utils/mediaUrl';
@@ -204,27 +206,91 @@ function toWikimediaWidthUrl(rawUrl, width = 960) {
   return cleanUrl;
 }
 
-function ProgressiveGalleryImage({ img, scientificName, alt }) {
+function ThumbnailImage({ src, scientificName, category = 'flora', alt }) {
+  const [loaded, setLoaded] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const imgRef = useRef(null);
+
+  useEffect(() => {
+    setLoaded(false);
+    setBroken(false);
+  }, [src]);
+
+  useEffect(() => {
+    const el = imgRef.current;
+    if (el && el.tagName === 'IMG' && el.complete && el.naturalWidth > 0) {
+      setLoaded(true);
+    }
+  }, [src]);
+
+  return (
+    <div style={{ position: 'relative', width: '100%', height: '46px', overflow: 'hidden' }}>
+      {!loaded && !broken && (
+        <ImagePlaceholder
+          variant="loading"
+          category={category}
+          compact
+          className="ffdb-img-placeholder--overlay"
+        />
+      )}
+      <SafeImage
+        ref={imgRef}
+        src={src}
+        imageName={scientificName}
+        alt={alt}
+        skipProxy
+        placeholderCategory={category}
+        placeholderCompact
+        width={82}
+        height={46}
+        loading="eager"
+        decoding="async"
+        onLoad={() => setLoaded(true)}
+        onError={() => setBroken(true)}
+        style={{
+          width: '100%',
+          height: '46px',
+          objectFit: 'cover',
+          display: 'block',
+          opacity: loaded || broken ? 1 : 0,
+          transition: 'opacity 0.18s ease',
+        }}
+        referrerPolicy="no-referrer"
+      />
+    </div>
+  );
+}
+
+function ProgressiveGalleryImage({ img, scientificName, category = 'flora', alt }) {
+  const [lowLoaded, setLowLoaded] = useState(false);
+  const [lowBroken, setLowBroken] = useState(false);
   const [highLoaded, setHighLoaded] = useState(false);
   const [highFailed, setHighFailed] = useState(false);
   const [showLowRes, setShowLowRes] = useState(true);
+  const lowResRef = useRef(null);
   const highResRef = useRef(null);
   const lowResUrl = img.thumbnail_url || img.image_url || '';
   const highResUrl = img.image_url ? (toWikimediaWidthUrl(img.image_url, 960) || img.image_url) : '';
   const hasDistinctHighRes = Boolean(highResUrl && lowResUrl && highResUrl !== lowResUrl);
 
   useEffect(() => {
+    setLowLoaded(false);
+    setLowBroken(false);
     setHighLoaded(false);
     setHighFailed(false);
     setShowLowRes(true);
   }, [lowResUrl, highResUrl]);
 
   useEffect(() => {
+    const lowEl = lowResRef.current;
+    if (lowEl && lowEl.tagName === 'IMG' && lowEl.complete && lowEl.naturalWidth > 0) {
+      setLowLoaded(true);
+    }
     const el = highResRef.current;
-    if (el && el.complete && el.naturalWidth > 0) {
+    if (el && el.tagName === 'IMG' && el.complete && el.naturalWidth > 0) {
       setHighLoaded(true);
     }
-  }, [highResUrl]);
+  }, [lowResUrl, highResUrl]);
 
   useEffect(() => {
     if (!highLoaded) return undefined;
@@ -242,16 +308,27 @@ function ProgressiveGalleryImage({ img, scientificName, alt }) {
         background: 'var(--bg-secondary)',
       }}
     >
+      {!lowLoaded && !lowBroken && !highLoaded && (
+        <ImagePlaceholder
+          variant="loading"
+          category={category}
+          className="ffdb-img-placeholder--overlay"
+        />
+      )}
       {(showLowRes || !hasDistinctHighRes || highFailed) && (
         <SafeImage
+          ref={lowResRef}
           src={lowResUrl}
           imageName={scientificName}
           alt={highLoaded ? '' : alt}
           aria-hidden={highLoaded ? 'true' : undefined}
           skipProxy
+          placeholderCategory={category}
           loading="eager"
           decoding="async"
           referrerPolicy="no-referrer"
+          onLoad={() => setLowLoaded(true)}
+          onError={() => setLowBroken(true)}
           style={{
             position: 'absolute',
             inset: 0,
@@ -260,6 +337,8 @@ function ProgressiveGalleryImage({ img, scientificName, alt }) {
             height: '100%',
             objectFit: 'cover',
             display: 'block',
+            opacity: lowLoaded || lowBroken ? 1 : 0,
+            transition: 'opacity 0.2s ease',
           }}
         />
       )}
@@ -269,6 +348,7 @@ function ProgressiveGalleryImage({ img, scientificName, alt }) {
           src={highResUrl}
           imageName={scientificName}
           alt={alt}
+          showBrokenPlaceholder={false}
           loading="eager"
           decoding="async"
           referrerPolicy="no-referrer"
@@ -294,6 +374,7 @@ function ProgressiveGalleryImage({ img, scientificName, alt }) {
 export default function SpeciesDetailPage({ isPreview = false }) {
   const { id } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const isPreviewMode = isPreview || location.pathname.startsWith('/species/preview/');
   const [species, setSpecies] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -301,6 +382,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [prevImageIdx, setPrevImageIdx] = useState(null);
   const [activeImgLoaded, setActiveImgLoaded] = useState(false);
+  const [stageBroken, setStageBroken] = useState(false);
   const [highResLoaded, setHighResLoaded] = useState(false);
   const [highResFailed, setHighResFailed] = useState(false);
   // Stage aspect-ratio, derived from each image's real naturalWidth/naturalHeight.
@@ -402,6 +484,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
       setActiveImageIdx(0);
       setPrevImageIdx(null);
       setActiveImgLoaded(false);
+      setStageBroken(false);
       setHighResLoaded(false);
       setHighResFailed(false);
       setStageRatio(null);
@@ -410,6 +493,10 @@ export default function SpeciesDetailPage({ isPreview = false }) {
       setAudioError(false);
       try {
         const res = isPreviewMode ? await speciesAPI.getPreview(id) : await speciesAPI.getById(id);
+        if (isPreviewMode && res.data?.status === 'published' && res.data?.public_id) {
+          navigate(`/species/${res.data.public_id}`, { replace: true });
+          return;
+        }
         setSpecies(res.data);
         setEditForm(res.data ? { ...res.data } : null);
       } catch (err) {
@@ -540,6 +627,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
     // Show old image (prev layer) while new image loads on top
     setPrevImageIdx(activeImageIdx);
     setActiveImgLoaded(false);
+    setStageBroken(false);
     setHighResLoaded(false);
     setHighResFailed(false);
     setActiveImageIdx(index);
@@ -1073,6 +1161,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                   ref={lightboxImageRef}
                   src={lbHighUrl}
                   imageName={species.scientific_name}
+                  showBrokenPlaceholder={false}
                   alt={`Full size photo ${lightboxImageIdx + 1} of ${displayName}`}
                   draggable={false}
                   loading="eager"
@@ -1360,8 +1449,16 @@ export default function SpeciesDetailPage({ isPreview = false }) {
           {primaryImage ? (
             <div
               className="species-detail-image-stage"
-              style={stageRatio ? { aspectRatio: stageRatio } : undefined}
+              style={{ aspectRatio: stageRatio || '4 / 3' }}
             >
+              {/* Subtle loading shimmer only on initial load (not during thumbnail crossfades) */}
+              {prevImageIdx === null && !activeImgLoaded && !stageBroken && (
+                <ImagePlaceholder
+                  variant="loading"
+                  category={species.category}
+                  className="ffdb-img-placeholder--overlay"
+                />
+              )}
               {/* Prev layer: old image stays visible underneath while new one loads */}
               {prevImageIdx !== null && images[prevImageIdx] && (
                 <SafeImage
@@ -1369,6 +1466,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                   src={images[prevImageIdx].thumbnail_url || images[prevImageIdx].image_url}
                   imageName={species.scientific_name}
                   skipProxy
+                  showBrokenPlaceholder={false}
                   alt=""
                   aria-hidden="true"
                   loading="eager"
@@ -1383,6 +1481,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                 src={lowResStageUrl}
                 imageName={species.scientific_name}
                 skipProxy
+                placeholderCategory={species.category}
                 alt={`Photo of ${displayName}`}
                 loading="eager"
                 decoding="async"
@@ -1396,6 +1495,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                   if (naturalWidth && naturalHeight) {
                     setStageRatio(`${naturalWidth} / ${naturalHeight}`);
                   }
+                  setStageBroken(false);
                   setActiveImgLoaded(true);
                   // Once new image has faded in, drop the prev layer
                   clearPrevTimer();
@@ -1405,7 +1505,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                   }, 250);
                 }}
                 onError={() => {
-                  // If new image fails, still clear opacity so something shows
+                  setStageBroken(true);
                   setActiveImgLoaded(true);
                   clearPrevTimer();
                   prevClearTimerRef.current = setTimeout(() => {
@@ -1420,12 +1520,20 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                   key={`high-${activeImageIdx}`}
                   src={candidateHighResUrl}
                   imageName={species.scientific_name}
+                  showBrokenPlaceholder={false}
                   alt={`Photo of ${displayName}`}
                   loading="eager"
                   decoding="async"
                   className={`sd-img-high${highResLoaded ? ' loaded' : ''}`}
                   referrerPolicy="no-referrer"
-                  onLoad={() => setHighResLoaded(true)}
+                  onLoad={(e) => {
+                    const { naturalWidth, naturalHeight } = e.currentTarget;
+                    if (naturalWidth && naturalHeight) {
+                      setStageRatio(`${naturalWidth} / ${naturalHeight}`);
+                    }
+                    setStageBroken(false);
+                    setHighResLoaded(true);
+                  }}
                   onError={() => setHighResFailed(true)}
                 />
               )}
@@ -1456,9 +1564,12 @@ export default function SpeciesDetailPage({ isPreview = false }) {
               )}
             </div>
           ) : (
-            <div className="species-card-placeholder" style={{ aspectRatio: '4/3', fontSize: '72px' }}>
-              {species.category === 'flora' ? 'Flora' : 'Fauna'}
-            </div>
+            <ImagePlaceholder
+              variant="broken"
+              category={species.category}
+              style={{ aspectRatio: '4 / 3' }}
+              label="No image available"
+            />
           )}
 
           {/* Image credit/attribution */}
@@ -1525,17 +1636,11 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                       <SexIcon sex={thumbSexMeta.value} size={11} />
                     </span>
                   )}
-                  <SafeImage
+                  <ThumbnailImage
                     src={img.thumbnail_url || img.image_url}
-                    imageName={species.scientific_name}
+                    scientificName={species.scientific_name}
+                    category={species.category}
                     alt={`Thumbnail ${i + 1} of ${displayName}`}
-                    skipProxy
-                    width={82}
-                    height={46}
-                    loading="eager"
-                    decoding="async"
-                    style={{ width: '100%', height: '46px', objectFit: 'cover', display: 'block' }}
-                    referrerPolicy="no-referrer"
                   />
                 </button>
                 );
@@ -1925,6 +2030,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                     <ProgressiveGalleryImage
                       img={img}
                       scientificName={species.scientific_name}
+                      category={species.category}
                       alt={`Gallery photo ${i + 1} of ${displayName}`}
                     />
                     {gallerySexMeta && (
@@ -2255,14 +2361,19 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                       const preview = res.data || {};
                       setEditForm((current) => {
                         const existingImages = Array.isArray(current.images) ? current.images : [];
+                        let hasPrimary = existingImages.some((img) => img.is_primary);
                         const previewImages = Array.isArray(preview.images)
                           ? preview.images
                             .filter((image) => image?.url)
-                            .map((image) => ({
-                              image_url: image.url,
-                              image_credit: image.image_credit || image.source || null,
-                              is_primary: false,
-                            }))
+                            .map((image) => {
+                              const makePrimary = !hasPrimary;
+                              if (makePrimary) hasPrimary = true;
+                              return {
+                                image_url: image.url,
+                                image_credit: image.image_credit || image.source || null,
+                                is_primary: makePrimary,
+                              };
+                            })
                           : [];
                         const images = [
                           ...existingImages,
@@ -2279,9 +2390,16 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                           }, {});
                         return {
                           ...current,
+                          english_name: current.english_name || preview.english_name || '',
+                          bengali_name: current.bengali_name || preview.bengali_name || '',
+                          conservation_status: current.conservation_status || preview.conservation_status || '',
+                          conservation_status_year: current.conservation_status_year || preview.conservation_status_year || '',
                           description: current.description || preview.description || '',
                           habitat: current.habitat || preview.habitat || '',
                           references: current.references || preview.references || '',
+                          audio_url: current.audio_url || preview.audio_url || '',
+                          audio_credit: current.audio_credit || preview.audio_credit || '',
+                          video_url: current.video_url || preview.video_url || '',
                           taxonomy: nextTaxonomy,
                           external_links: { ...(current.external_links || {}), ...(preview.external_links || {}) },
                           location_coordinates: Array.isArray(current.location_coordinates) && current.location_coordinates.length > 0
@@ -2719,19 +2837,17 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                     />
                   </label>
 
-                  <label>
+                  <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '5px' }}>
-                      <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>References & Scientific Citations</span>
+                      <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>References &amp; Scientific Citations</span>
                     </div>
-                    <textarea
-                      className="form-control"
+                    <RichTextEditor
+                      id="sd-edit-references"
                       value={editForm.references || ''}
-                      onChange={(e) => handleFormChange({ references: e.target.value })}
-                      rows={3}
-                      style={{ width: '100%', fontFamily: 'inherit', lineHeight: 1.6 }}
+                      onChange={(val) => handleFormChange({ references: val })}
                       placeholder="Scientific papers, field guides, IUCN reports, or institutional surveys..."
                     />
-                  </label>
+                  </div>
                 </div>
               )}
 

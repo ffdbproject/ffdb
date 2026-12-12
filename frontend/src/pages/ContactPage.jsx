@@ -115,14 +115,14 @@ export default function ContactPage() {
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px', paddingBottom: '14px', borderBottom: '1px solid var(--border-color)' }}>
               <strong style={{ minWidth: '140px', color: 'var(--text-primary)', fontSize: '14px' }}>Open Source</strong>
               <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', textDecoration: 'none', fontWeight: 500 }}>
-                github.com/ffdbproject/ffdb ↗
+                github.com/ffdbproject/ffdb
               </a>
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px' }}>
               <strong style={{ minWidth: '140px', color: 'var(--text-primary)', fontSize: '14px' }}>Brand &amp; Press</strong>
               <a href={LOGO_ASSETS_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', textDecoration: 'none', fontWeight: 600 }}>
-                Logo &amp; Wordmark Assets (Google Drive) ↗
+                Logo &amp; Wordmark Assets (Google Drive)
               </a>
             </div>
           </div>

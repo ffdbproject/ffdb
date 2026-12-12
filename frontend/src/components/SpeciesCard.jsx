@@ -1,5 +1,7 @@
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import SafeImage from './SafeImage';
+import ImagePlaceholder from './ImagePlaceholder';
 
 /**
  * Reusable species card component.
@@ -24,6 +26,9 @@ import SafeImage from './SafeImage';
  */
 export default function SpeciesCard({ species, index = 0, eagerImage = false }) {
   const location = useLocation();
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgBroken, setImgBroken] = useState(false);
+  const imgRef = useRef(null);
   const {
     id,
     scientific_name,
@@ -38,6 +43,18 @@ export default function SpeciesCard({ species, index = 0, eagerImage = false }) 
 
   const displayName = english_name || bengali_name || scientific_name;
   const statusClass = (conservation_status || '').toLowerCase();
+
+  useEffect(() => {
+    setImgLoaded(false);
+    setImgBroken(false);
+  }, [primary_image, primary_image_thumbnail]);
+
+  useEffect(() => {
+    const el = imgRef.current;
+    if (el && el.tagName === 'IMG' && el.complete && el.naturalWidth > 0) {
+      setImgLoaded(true);
+    }
+  }, [primary_image, primary_image_thumbnail]);
 
   const speciesPath = species.status === 'published'
     ? `/species/${species.public_id || id}`
@@ -62,51 +79,68 @@ export default function SpeciesCard({ species, index = 0, eagerImage = false }) 
     >
       <div className="species-card-img-wrap">
         {primary_image ? (
-          <SafeImage
-            src={(() => {
-              let srcUrl = primary_image_thumbnail || primary_image;
-              if (!srcUrl) return null;
-              try {
-                // 1. Local upload — serve directly, same-origin, always works.
-                if (srcUrl.startsWith('/uploads/')) {
-                  return srcUrl;
-                }
-
-                // 2. Wikimedia — rewrite to official thumbnail URL.
-                //    330px is on Wikimedia's allowlist; 400px is rejected.
-                //    HTTPS is required; no referrer check at this size.
-                if (srcUrl.includes('wikimedia.org')) {
-                  const cleanUrl = srcUrl.split('?')[0].replace('http://', 'https://');
-                  if (cleanUrl.includes('/thumb/')) return cleanUrl;
-
-                  const match = cleanUrl.match(
-                    /^https:\/\/upload\.wikimedia\.org\/wikipedia\/([^/]+)\/([a-f0-9]\/[a-f0-9]{2})\/([^/]+)$/i
-                  );
-                  if (match) {
-                    const [, project, path, filename] = match;
-                    return `https://upload.wikimedia.org/wikipedia/${project}/thumb/${path}/${filename}/330px-${filename}`;
+          <>
+            {!imgLoaded && !imgBroken && (
+              <ImagePlaceholder
+                variant="loading"
+                category={category}
+                className="ffdb-img-placeholder--overlay"
+              />
+            )}
+            <SafeImage
+              ref={imgRef}
+              src={(() => {
+                let srcUrl = primary_image_thumbnail || primary_image;
+                if (!srcUrl) return null;
+                try {
+                  // 1. Local upload — serve directly, same-origin, always works.
+                  if (srcUrl.startsWith('/uploads/')) {
+                    return srcUrl;
                   }
-                  return cleanUrl;
-                }
 
-                // 3. All other external images — load directly.
-                //    SafeImage sends referrerPolicy="no-referrer" which bypasses
-                //    most hotlink-protection checks. No proxy = no server load.
-                return srcUrl.replace(/^http:\/\//, 'https://');
-              } catch {}
-              return srcUrl;
-            })()}
-            imageName={scientific_name}
-            skipProxy
-            alt={`Photo of ${displayName}`}
-            className="species-card-image"
-            loading={eagerImage || index < 2 ? 'eager' : 'lazy'}
-            decoding={eagerImage ? 'sync' : 'async'}
-          />
+                  // 2. Wikimedia — rewrite to official thumbnail URL.
+                  //    330px is on Wikimedia's allowlist; 400px is rejected.
+                  //    HTTPS is required; no referrer check at this size.
+                  if (srcUrl.includes('wikimedia.org')) {
+                    const cleanUrl = srcUrl.split('?')[0].replace('http://', 'https://');
+                    if (cleanUrl.includes('/thumb/')) return cleanUrl;
+
+                    const match = cleanUrl.match(
+                      /^https:\/\/upload\.wikimedia\.org\/wikipedia\/([^/]+)\/([a-f0-9]\/[a-f0-9]{2})\/([^/]+)$/i
+                    );
+                    if (match) {
+                      const [, project, path, filename] = match;
+                      return `https://upload.wikimedia.org/wikipedia/${project}/thumb/${path}/${filename}/330px-${filename}`;
+                    }
+                    return cleanUrl;
+                  }
+
+                  // 3. All other external images — load directly.
+                  //    SafeImage sends referrerPolicy="no-referrer" which bypasses
+                  //    most hotlink-protection checks. No proxy = no server load.
+                  return srcUrl.replace(/^http:\/\//, 'https://');
+                } catch {}
+                return srcUrl;
+              })()}
+              imageName={scientific_name}
+              skipProxy
+              placeholderCategory={category}
+              alt={`Photo of ${displayName}`}
+              className="species-card-image"
+              loading={eagerImage || index < 2 ? 'eager' : 'lazy'}
+              decoding={eagerImage ? 'sync' : 'async'}
+              onLoad={() => setImgLoaded(true)}
+              onError={() => setImgBroken(true)}
+              style={!imgLoaded && !imgBroken ? { opacity: 0 } : undefined}
+            />
+          </>
         ) : (
-          <div className="species-card-placeholder">
-            {category === 'flora' ? 'Flora' : 'Fauna'}
-          </div>
+          <ImagePlaceholder
+            variant="broken"
+            category={category}
+            className="species-card-placeholder"
+            label="No image"
+          />
         )}
         <span className={`species-card-category ${category}`}>
           {category}

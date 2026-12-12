@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { speciesAPI, authAPI } from '../services/api';
 import AdminHeader from '../components/AdminHeader';
+import RichTextEditor from '../components/RichTextEditor';
 import { normalizeImageSex } from '../utils/imageSex';
 
 const EMPTY_FORM = {
@@ -567,14 +568,12 @@ export default function AddSpeciesPage() {
           </div>
 
           <div className="form-group">
-            <label htmlFor="form-references">References (HTML/Text)</label>
-            <textarea
+            <label htmlFor="form-references">References</label>
+            <RichTextEditor
               id="form-references"
-              className="form-control"
               value={formData.references}
-              onChange={(e) => updateField('references', e.target.value)}
+              onChange={(val) => updateField('references', val)}
               placeholder="Source links, research papers, etc."
-              rows={4}
             />
           </div>
 

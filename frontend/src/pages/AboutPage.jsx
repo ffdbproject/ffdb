@@ -97,6 +97,17 @@ export default function AboutPage() {
                 </Link>
                 .
               </li>
+              <li>
+                <strong>Python &amp; R Research Packages:</strong> Analyze FFDB biodiversity data directly in Python or R with local caching and example notebooks using{' '}
+                <a href="https://github.com/ffdbproject/pyffdb" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>
+                  pyffdb
+                </a>{' '}
+                and{' '}
+                <a href="https://github.com/ffdbproject/rffdb" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>
+                  rffdb
+                </a>
+                .
+              </li>
             </ul>
           </section>
 
@@ -143,7 +154,7 @@ export default function AboutPage() {
                 className="cta-button cta-secondary"
                 style={{ padding: '10px 20px', fontSize: '14px' }}
               >
-                Open Logo &amp; Wordmark Assets ↗
+                Open Logo &amp; Wordmark Assets
               </a>
             </div>
           </section>

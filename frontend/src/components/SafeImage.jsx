@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveAssetUrl } from '../services/api';
+import ImagePlaceholder from './ImagePlaceholder';
 
 /**
  * SafeImage — resilient image loader with 2-step fallback:
@@ -28,6 +29,9 @@ const SafeImage = forwardRef(function SafeImage({
   fallbackAltSrc = '',
   imageName,
   skipProxy = false,
+  placeholderCategory = 'flora',
+  placeholderCompact = false,
+  showBrokenPlaceholder = true,
   width,
   height,
   aspectRatio,
@@ -55,6 +59,7 @@ const SafeImage = forwardRef(function SafeImage({
 
   const [currentSrc, setCurrentSrc] = useState(initialSrc);
   const [currentReferrerPolicy, setCurrentReferrerPolicy] = useState(initialPolicy);
+  const [exhausted, setExhausted] = useState(false);
   const failedRef = useRef(false);
   const retryCountRef = useRef(0);
   const retryTimerRef = useRef(null);
@@ -67,6 +72,7 @@ const SafeImage = forwardRef(function SafeImage({
     }
     failedRef.current = false;
     retryCountRef.current = 0;
+    setExhausted(false);
     const newSrc = skipProxy ? directSrc : proxySrc;
     setCurrentSrc(newSrc);
     setCurrentReferrerPolicy(resolvePolicy(newSrc));
@@ -105,6 +111,7 @@ const SafeImage = forwardRef(function SafeImage({
 
     // If already failed once (was on direct URL), give up
     if (failedRef.current) {
+      setExhausted(true);
       if (typeof props.onError === 'function') props.onError();
       return;
     }
@@ -119,8 +126,21 @@ const SafeImage = forwardRef(function SafeImage({
     }
 
     // All attempts exhausted
+    setExhausted(true);
     if (typeof props.onError === 'function') props.onError();
   };
+
+  if (exhausted && showBrokenPlaceholder) {
+    return (
+      <ImagePlaceholder
+        variant="broken"
+        category={placeholderCategory}
+        compact={placeholderCompact}
+        className={props.className || ''}
+        style={computedStyle}
+      />
+    );
+  }
 
   return (
     <img

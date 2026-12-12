@@ -262,7 +262,7 @@ Interactive documentation is available at `/api-docs`.
 
 - **Python (`pyffdb`):** [github.com/ffdbproject/pyffdb](https://github.com/ffdbproject/pyffdb) (`pip install git+https://github.com/ffdbproject/pyffdb.git`) — offline-cached bulk dataset loader, polite throttling, optional `pandas` DataFrame output, and example Jupyter notebooks.
 - **R (`rffdb`):** [github.com/ffdbproject/rffdb](https://github.com/ffdbproject/rffdb) (`remotes::install_github("ffdbproject/rffdb")`) — offline-cached `data.frame` API client with `httr2` retry/backoff and R Markdown examples.
-- **Browser Extension (`FFDB Companion`):** Manifest V3 extension for Chrome, Edge, Brave, and Firefox with right-click species lookup, offline toolbar search, and live **In FFDB / Contribute +** badges on Wikipedia, GBIF, and iNaturalist.
+- **Browser Extension (`FFDB Companion`):** [https://github.com/ffdbproject/ffdb-companion](https://github.com/ffdbproject/ffdb-companion) — Manifest V3 extension for Chrome, Edge, Brave, and Firefox with right-click species lookup, offline toolbar search, and live **In FFDB / Contribute +** badges on Wikipedia, GBIF, and iNaturalist.
 
 ---
 

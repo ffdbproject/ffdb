@@ -2528,6 +2528,17 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                     </svg>
                   ),
                 },
+                {
+                  id: 'media',
+                  label: 'Media',
+                  icon: (
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                      <circle cx="8.5" cy="8.5" r="1.5" />
+                      <polyline points="21 15 16 10 5 21" />
+                    </svg>
+                  ),
+                },
               ].map((t) => {
                 const isActive = editActiveTab === t.id;
                 return (
@@ -2943,6 +2954,30 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                           style={{ width: '100%' }}
                         />
                       </label>
+
+                      <label>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600 }}>POWO URL</div>
+                        <input
+                          type="url"
+                          className="form-control"
+                          value={editForm.external_links?.powo || ''}
+                          onChange={(e) => updateExternalLinkField('powo', e.target.value)}
+                          placeholder="https://powo.science.kew.org/taxon/..."
+                          style={{ width: '100%' }}
+                        />
+                      </label>
+
+                      <label>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600 }}>WFO URL</div>
+                        <input
+                          type="url"
+                          className="form-control"
+                          value={editForm.external_links?.wfo || ''}
+                          onChange={(e) => updateExternalLinkField('wfo', e.target.value)}
+                          placeholder="https://www.worldfloraonline.org/taxon/..."
+                          style={{ width: '100%' }}
+                        />
+                      </label>
                     </div>
                   </div>
 
@@ -2973,6 +3008,165 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                       rows={4}
                       style={{ width: '100%', fontFamily: 'monospace', fontSize: '12px', lineHeight: 1.5 }}
                     />
+                  </div>
+                </div>
+              )}
+
+              {/* Tab 5: Media (Images, Sex Tags, Video, Audio) */}
+              {editActiveTab === 'media' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        Images ({(editForm.images || []).length})
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          const currentImgs = Array.isArray(editForm.images) ? editForm.images : [];
+                          handleFormChange({
+                            images: [
+                              ...currentImgs,
+                              { image_url: '', image_credit: '', sex: '', is_primary: currentImgs.length === 0 },
+                            ],
+                          });
+                        }}
+                      >
+                        + Add Image
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      {(editForm.images || []).map((img, idx) => (
+                        <div
+                          key={img.id || `img-row-${idx}`}
+                          style={{
+                            border: '1px solid var(--border-color)',
+                            borderRadius: '8px',
+                            padding: '10px',
+                            background: 'var(--bg-card)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '8px',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}>
+                              <input
+                                type="radio"
+                                name="sd-primary-image"
+                                checked={Boolean(img.is_primary)}
+                                onChange={() => {
+                                  const next = (editForm.images || []).map((item, i) => ({
+                                    ...item,
+                                    is_primary: i === idx,
+                                  }));
+                                  handleFormChange({ images: next });
+                                }}
+                              />
+                              Featured / Primary
+                            </label>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ padding: '2px 8px', fontSize: '11px', color: '#dc2626', background: 'transparent', border: '1px solid var(--border-color)' }}
+                              onClick={() => {
+                                const next = (editForm.images || []).filter((_, i) => i !== idx);
+                                if (next.length > 0 && !next.some((item) => item.is_primary)) {
+                                  next[0] = { ...next[0], is_primary: true };
+                                }
+                                handleFormChange({ images: next });
+                              }}
+                            >
+                              Remove
+                            </button>
+                          </div>
+
+                          <input
+                            type="url"
+                            className="form-control"
+                            value={img.image_url || ''}
+                            onChange={(e) => {
+                              const next = (editForm.images || []).map((item, i) =>
+                                i === idx ? { ...item, image_url: e.target.value } : item
+                              );
+                              handleFormChange({ images: next });
+                            }}
+                            placeholder="https://... (Image URL)"
+                          />
+
+                          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '8px' }}>
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={img.image_credit || ''}
+                              onChange={(e) => {
+                                const next = (editForm.images || []).map((item, i) =>
+                                  i === idx ? { ...item, image_credit: e.target.value } : item
+                                );
+                                handleFormChange({ images: next });
+                              }}
+                              placeholder="Photo credit / license"
+                            />
+                            <select
+                              className="form-control"
+                              value={img.sex || ''}
+                              onChange={(e) => {
+                                const next = (editForm.images || []).map((item, i) =>
+                                  i === idx ? { ...item, sex: e.target.value } : item
+                                );
+                                handleFormChange({ images: next });
+                              }}
+                              aria-label={`Sex for image ${idx + 1}`}
+                            >
+                              <option value="">Sex: Unspecified</option>
+                              <option value="male">Male</option>
+                              <option value="female">Female</option>
+                              <option value="both">Both</option>
+                            </select>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '14px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+                    <label>
+                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600 }}>Specimen Video URL</div>
+                      <input
+                        type="url"
+                        className="form-control"
+                        value={editForm.video_url || ''}
+                        onChange={(e) => handleFormChange({ video_url: e.target.value })}
+                        placeholder="https://youtube.com/watch?v=... or .mp4"
+                        style={{ width: '100%' }}
+                      />
+                    </label>
+
+                    <label>
+                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600 }}>Audio URL (Animal Sound)</div>
+                      <input
+                        type="url"
+                        className="form-control"
+                        value={editForm.audio_url || ''}
+                        onChange={(e) => handleFormChange({ audio_url: e.target.value })}
+                        placeholder="https://xeno-canto.org/... or .mp3/.ogg"
+                        style={{ width: '100%' }}
+                      />
+                    </label>
+
+                    <label>
+                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: 600 }}>Audio Credit</div>
+                      <input
+                        type="text"
+                        className="form-control"
+                        value={editForm.audio_credit || ''}
+                        onChange={(e) => handleFormChange({ audio_credit: e.target.value })}
+                        placeholder="Recordist / Xeno-canto (CC BY-NC-SA)"
+                        style={{ width: '100%' }}
+                      />
+                    </label>
                   </div>
                 </div>
               )}
@@ -3051,7 +3245,10 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                         external_links: editForm.external_links,
                         taxonomy: editForm.taxonomy,
                         location_coordinates: coords,
-                        images: editForm.images,
+                        video_url: (editForm.video_url || '').trim() || null,
+                        audio_url: (editForm.audio_url || '').trim() || null,
+                        audio_credit: (editForm.audio_credit || '').trim() || null,
+                        images: (editForm.images || []).filter((img) => img && String(img.image_url || '').trim() !== ''),
                       };
                       await speciesAPI.update(species.id, payload);
                       const refreshed = isPreviewMode ? await speciesAPI.getPreview(species.id) : await speciesAPI.getById(species.public_id || species.id);

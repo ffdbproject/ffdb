@@ -2371,6 +2371,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                               return {
                                 image_url: image.url,
                                 image_credit: image.image_credit || image.source || null,
+                                sex: image.sex || null,
                                 is_primary: makePrimary,
                               };
                             })

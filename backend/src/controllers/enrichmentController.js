@@ -255,29 +255,34 @@ async function enrichSpeciesById(req, res, next) {
         }
 
         try {
-          const exists = await client.query('SELECT id FROM images WHERE species_id = $1 AND image_url = $2', [id, normalizedUrl]);
+          const exists = await client.query('SELECT id, sex FROM images WHERE species_id = $1 AND image_url = $2', [id, normalizedUrl]);
           if (exists.rows.length === 0) {
             const makePrimary = !hasPrimary;
             await client.query(
-              'INSERT INTO images (species_id, image_url, image_credit, is_primary) VALUES ($1, $2, $3, $4)',
-              [id, normalizedUrl, img.image_credit || img.source || null, makePrimary]
+              'INSERT INTO images (species_id, image_url, image_credit, sex, is_primary) VALUES ($1, $2, $3, $4, $5)',
+              [id, normalizedUrl, img.image_credit || img.source || null, img.sex || null, makePrimary]
             );
             if (makePrimary) hasPrimary = true;
             imagesAdded += 1;
-          } else if (img.image_credit) {
-            await client.query(
-              `UPDATE images
-               SET image_credit = $1
-               WHERE id = $2
-                 AND (
-                   image_credit IS NULL
-                   OR image_credit = ''
-                   OR image_credit ILIKE '%Wikipedia Community%'
-                   OR image_credit ILIKE '%Wikimedia Foundation%'
-                   OR image_credit ILIKE '%Unknown author%'
-                 )`,
-              [img.image_credit, exists.rows[0].id]
-            );
+          } else {
+            if (img.image_credit) {
+              await client.query(
+                `UPDATE images
+                 SET image_credit = $1
+                 WHERE id = $2
+                   AND (
+                     image_credit IS NULL
+                     OR image_credit = ''
+                     OR image_credit ILIKE '%Wikipedia Community%'
+                     OR image_credit ILIKE '%Wikimedia Foundation%'
+                     OR image_credit ILIKE '%Unknown author%'
+                   )`,
+                [img.image_credit, exists.rows[0].id]
+              );
+            }
+            if (img.sex && !exists.rows[0].sex) {
+              await client.query('UPDATE images SET sex = $1 WHERE id = $2', [img.sex, exists.rows[0].id]);
+            }
           }
         } catch (imgErr) {
           console.error('[Enrich] Failed to insert image:', imgErr.message);

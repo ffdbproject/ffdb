@@ -207,14 +207,135 @@ async function fetchJSON(url, timeoutMs = 10000) {
 /**
  * Try to get a short description and thumbnail from Wikipedia REST summary
  */
+function parseAuthorship(raw) {
+  const cleaned = normalizeText(String(raw || '').replace(/\[\w+\]/g, ''));
+  if (!cleaned) return { taxonomic_authority: '', authority_year: null };
+  const unparen = cleaned.replace(/^\((.+)\)$/, '$1').trim();
+  const yearMatch = unparen.match(/\b(17\d{2}|18\d{2}|19\d{2}|20\d{2})\b/);
+  const authority_year = yearMatch ? parseInt(yearMatch[1], 10) : null;
+  const taxonomic_authority = unparen
+    .replace(/,?\s*\b(17\d{2}|18\d{2}|19\d{2}|20\d{2})\b.*$/, '')
+    .replace(/[,;\s]+$/, '')
+    .trim();
+  return { taxonomic_authority, authority_year };
+}
+
+function parseIucnCategoryFromText(text) {
+  const s = normalizeText(text).toLowerCase();
+  if (!s) return null;
+  if (s.includes('extinct in the wild')) return 'EW';
+  if (s.includes('critically endangered')) return 'CR';
+  if (s.includes('regionally extinct')) return 'RE';
+  if (s.includes('near threatened')) return 'NT';
+  if (s.includes('least concern')) return 'LC';
+  if (s.includes('data deficient')) return 'DD';
+  if (s.includes('not evaluated')) return 'NE';
+  if (s.includes('endangered')) return 'EN';
+  if (s.includes('vulnerable')) return 'VU';
+  if (/\bextinct\b/.test(s)) return 'EX';
+  return null;
+}
+
+function isSpeciesMatchingFilename(fileName, scientificName) {
+  const cleanFile = String(fileName || '').toLowerCase();
+  if (!cleanFile || !/\.(jpe?g|png|webp)$/i.test(cleanFile)) return false;
+  if (/(map|range|distribution|cladogram|diagram|logo|icon|commons|wikispecies|stamp|flag|iucn|status)/i.test(cleanFile)) {
+    return false;
+  }
+  const parts = normalizeText(scientificName).toLowerCase().split(' ').filter(Boolean);
+  if (parts.length < 2) return false;
+  const [genus, epithet] = parts;
+  return cleanFile.includes(genus) && cleanFile.includes(epithet);
+}
+
+async function fetchAdditionalWikipediaImages(pageTitle, scientificName, primaryUrl, maxAdditional = 2) {
+  if (!pageTitle || maxAdditional <= 0) return [];
+  try {
+    const listParams = new URLSearchParams({
+      action: 'query',
+      titles: pageTitle,
+      prop: 'images',
+      redirects: '1',
+      imlimit: '30',
+      format: 'json',
+      origin: '*',
+    });
+    const listData = await fetchJSON(`https://en.wikipedia.org/w/api.php?${listParams.toString()}`, 12000);
+    const page = Object.values(listData?.query?.pages || {})[0];
+    const imageTitles = (page?.images || [])
+      .map((img) => img.title)
+      .filter((t) => typeof t === 'string' && isSpeciesMatchingFilename(t.replace(/^File:/i, ''), scientificName));
+
+    if (imageTitles.length === 0) return [];
+
+    const primaryFile = extractWikimediaFileName(primaryUrl).toLowerCase();
+    const filteredTitles = imageTitles.filter((t) => {
+      const clean = t.replace(/^File:/i, '').replace(/_/g, ' ').trim().toLowerCase();
+      return !primaryFile || clean !== primaryFile;
+    }).slice(0, maxAdditional * 2);
+
+    if (filteredTitles.length === 0) return [];
+
+    const infoParams = new URLSearchParams({
+      action: 'query',
+      titles: filteredTitles.join('|'),
+      prop: 'imageinfo',
+      iiprop: 'url|extmetadata',
+      iiurlwidth: '960',
+      format: 'json',
+      origin: '*',
+    });
+    const infoData = await fetchJSON(`${WIKIMEDIA_COMMONS_API}?${infoParams.toString()}`, 12000);
+    const pages = Object.values(infoData?.query?.pages || {});
+    const extras = [];
+    const seenFiles = new Set(primaryFile ? [primaryFile] : []);
+
+    for (const p of pages) {
+      const info = p?.imageinfo?.[0];
+      const url = info?.thumburl || info?.url;
+      if (!url) continue;
+      const fname = extractWikimediaFileName(url).toLowerCase();
+      if (fname && seenFiles.has(fname)) continue;
+      if (fname) seenFiles.add(fname);
+
+      const ext = info?.extmetadata || {};
+      const creator = stripHtml(ext.Artist?.value || ext.Credit?.value || ext.Creator?.value || '');
+      const license = stripHtml(ext.LicenseShortName?.value || ext.UsageTerms?.value || ext.License?.value || '');
+      const rightsHolder = stripHtml(ext.Copyrighted?.value || ext.ImageDescription?.value || ext.AttributionRequired?.value || '');
+
+      extras.push({
+        url,
+        source: 'Wikimedia Commons',
+        license: license || 'CC-BY-SA',
+        creator: creator || null,
+        rightsHolder: rightsHolder || 'Wikimedia Commons',
+        image_credit: buildImageCredit({
+          creator: creator || null,
+          rightsHolder: rightsHolder || 'Wikimedia Commons',
+          license: license || 'Unknown license',
+          source: 'Wikimedia Commons',
+        }),
+      });
+      if (extras.length >= maxAdditional) break;
+    }
+
+    return extras;
+  } catch (err) {
+    console.error(`[Enrichment] Additional Wikipedia images failed for "${scientificName}": ${err.message}`);
+    return [];
+  }
+}
+
 async function fetchFromWikipedia(scientificName) {
   if (!scientificName) return null;
-  const title = encodeURIComponent(scientificName.replace(/\s+/g, '_'));
+  const decodedTitle = scientificName.replace(/\s+/g, '_');
+  const title = encodeURIComponent(decodedTitle);
   try {
-    const [summaryRes, extLinksRes, htmlRes] = await Promise.allSettled([
+    const [summaryRes, extLinksRes, htmlRes, extraImgsRes] = await Promise.allSettled([
       fetchJSON(`${WIKIPEDIA_SUMMARY}${title}`, 15000),
       fetchJSON(`https://en.wikipedia.org/w/api.php?action=query&prop=extlinks&titles=${title}&redirects=1&format=json&ellimit=500`, 15000),
-      fetchText(`${WIKIPEDIA_HTML}${title}`, 15000)
+      fetchText(`${WIKIPEDIA_HTML}${title}`, 15000),
+      fetchAdditionalWikipediaImages(decodedTitle, scientificName, '', 2),
     ]);
 
     let description = null;
@@ -222,12 +343,20 @@ async function fetchFromWikipedia(scientificName) {
     let source = null;
     let iucnLink = null;
     let references = '';
+    let englishName = null;
+    let conservationStatus = null;
+    let conservationStatusYear = null;
+    let taxonomy = null;
 
     if (summaryRes.status === 'fulfilled' && summaryRes.value) {
       const data = summaryRes.value;
       description = data.extract || null;
       thumbnail = data.thumbnail?.source || null;
       source = data.content_urls?.desktop?.page || null;
+      const summaryTitle = normalizeText(data.title);
+      if (summaryTitle && summaryTitle.toLowerCase() !== scientificName.trim().toLowerCase()) {
+        englishName = summaryTitle;
+      }
     }
 
     if (extLinksRes.status === 'fulfilled' && extLinksRes.value) {
@@ -243,6 +372,97 @@ async function fetchFromWikipedia(scientificName) {
     if (htmlRes.status === 'fulfilled' && htmlRes.value) {
       try {
         const $ = cheerio.load(htmlRes.value);
+
+        // Extract Global IUCN Conservation Status & year from Wikipedia taxobox
+        const biotaText = $('.infobox.biota').text();
+        if (biotaText) {
+          const statusRow = $('.infobox.biota tr').filter((_, tr) => {
+            const txt = $(tr).text().toLowerCase();
+            return txt.includes('conservation status') || txt.includes('iucn');
+          }).text();
+          conservationStatus = parseIucnCategoryFromText(statusRow || biotaText);
+          const yearMatch = (statusRow || '').match(/\b(19\d{2}|20\d{2})\b/);
+          if (yearMatch) {
+            conservationStatusYear = parseInt(yearMatch[1], 10);
+          }
+
+          // Extract taxonomy (Kingdom -> Genus) from Wikipedia taxobox
+          const parsedTax = {
+            kingdom: '',
+            phylum: '',
+            class: '',
+            order: '',
+            family: '',
+            genus: '',
+          };
+          const rankMap = {
+            kingdom: 'kingdom',
+            phylum: 'phylum',
+            division: 'phylum',
+            class: 'class',
+            order: 'order',
+            family: 'family',
+            genus: 'genus',
+          };
+          $('.infobox.biota tr').each((_, tr) => {
+            const cells = $(tr).children('th, td');
+            if (cells.length < 2) return;
+            const rawLabel = normalizeText($(cells[0]).text()).replace(/:$/, '').toLowerCase();
+            const targetRank = rankMap[rawLabel];
+            if (!targetRank || parsedTax[targetRank]) return;
+            const rawVal = normalizeText($(cells[1]).text().replace(/\[\w+\]/g, ''));
+            const firstToken = rawVal.split(/[\s(]/)[0]?.replace(/[^A-Za-z-]/g, '');
+            if (firstToken && /^[A-Z][a-z-]+$/.test(firstToken)) {
+              parsedTax[targetRank] = firstToken;
+            }
+          });
+          if (Object.values(parsedTax).some(Boolean)) {
+            taxonomy = parsedTax;
+          }
+
+          // Extract taxonomic authority & year from Wikipedia taxobox binomial cell
+          // Wikipedia uses <div>, <small>, <span>, or bare text after <br> (or the next <tr>).
+          const $binomTr = $('.infobox.biota .binomial').first().closest('tr');
+          const $binomCell = $('.infobox.biota .binomial').first().closest('td');
+          let rawAuthority = '';
+          if ($binomCell.length) {
+            const cellClone = $binomCell.clone();
+            cellClone.find('.binomial').remove();
+            rawAuthority = normalizeText(cellClone.text());
+          }
+          if (!/\b(17\d{2}|18\d{2}|19\d{2}|20\d{2})\b/.test(rawAuthority) && $binomTr.length) {
+            const nextTrText = normalizeText($binomTr.next('tr').text());
+            if (/\b(17\d{2}|18\d{2}|19\d{2}|20\d{2})\b/.test(nextTrText)) {
+              rawAuthority = nextTrText;
+            }
+          }
+          if (!rawAuthority) {
+            const binomialHeader = $('.infobox.biota tr').filter((_, tr) => /binomial name/i.test($(tr).text())).first();
+            if (binomialHeader.length) {
+              const headerNextText = normalizeText(binomialHeader.next('tr').text());
+              rawAuthority = headerNextText.replace(new RegExp(scientificName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '').trim();
+            }
+          }
+          if (!rawAuthority) {
+            rawAuthority = normalizeText($('.infobox.biota .authority').first().text() || '');
+          }
+          if (rawAuthority) {
+            const parsedAuth = parseAuthorship(rawAuthority);
+            if (parsedAuth.taxonomic_authority || parsedAuth.authority_year) {
+              taxonomy = taxonomy || {
+                kingdom: '',
+                phylum: '',
+                class: '',
+                order: '',
+                family: '',
+                genus: '',
+              };
+              if (parsedAuth.taxonomic_authority) taxonomy.taxonomic_authority = parsedAuth.taxonomic_authority;
+              if (parsedAuth.authority_year) taxonomy.authority_year = parsedAuth.authority_year;
+            }
+          }
+        }
+
         const refs = [];
         $('ol.references cite').each((i, el) => {
           const $el = $(el);
@@ -289,13 +509,26 @@ async function fetchFromWikipedia(scientificName) {
       }
     }
 
+    const primaryFile = extractWikimediaFileName(thumbnail).toLowerCase();
+    const additionalImages = (extraImgsRes.status === 'fulfilled' && Array.isArray(extraImgsRes.value))
+      ? extraImgsRes.value.filter((img) => {
+          const f = extractWikimediaFileName(img.url).toLowerCase();
+          return !primaryFile || !f || f !== primaryFile;
+        }).slice(0, 2)
+      : [];
+
     return {
       description,
       habitat: deriveHabitatFromText(description),
       thumbnail,
+      additionalImages,
       source,
       iucnLink,
-      references
+      references,
+      englishName,
+      conservationStatus,
+      conservationStatusYear,
+      taxonomy,
     };
   } catch (err) {
     console.error(`[Enrichment] Wikipedia lookup failed for "${scientificName}": ${err.message}`);
@@ -314,10 +547,28 @@ async function fetchFromGBIFSpecies(scientificName) {
   });
 
   try {
-    const searchData = await fetchJSON(`${GBIF_SPECIES_SEARCH}?${searchParams.toString()}`, 12000);
-    const results = Array.isArray(searchData.results) ? searchData.results : [];
+    // Run exact GBIF Backbone /match (best structured source for authorship & year) alongside /search
+    const [matchData, searchData] = await Promise.all([
+      fetchJSON(`${GBIF_SPECIES_BASE}/match?name=${encodeURIComponent(scientificName)}`, 12000).catch(() => null),
+      fetchJSON(`${GBIF_SPECIES_SEARCH}?${searchParams.toString()}`, 12000).catch(() => ({ results: [] })),
+    ]);
+
+    const results = Array.isArray(searchData?.results) ? searchData.results : [];
     const targetLower = scientificName.trim().toLowerCase();
-    const firstMatch = results.find((r) => (r.canonicalName || '').toLowerCase() === targetLower) || results[0] || null;
+    const firstSearchMatch = results.find((r) => (r.canonicalName || '').toLowerCase() === targetLower) || results[0] || null;
+    const validBackbone = matchData && matchData.matchType && matchData.matchType !== 'NONE' && matchData.usageKey ? matchData : null;
+    const firstMatch = validBackbone
+      ? {
+          key: validBackbone.usageKey,
+          kingdom: validBackbone.kingdom || firstSearchMatch?.kingdom,
+          phylum: validBackbone.phylum || firstSearchMatch?.phylum,
+          class: validBackbone.class || firstSearchMatch?.class,
+          order: validBackbone.order || firstSearchMatch?.order,
+          family: validBackbone.family || firstSearchMatch?.family,
+          genus: validBackbone.genus || firstSearchMatch?.genus,
+          authorship: validBackbone.authorship || firstSearchMatch?.authorship || '',
+        }
+      : firstSearchMatch;
     if (!firstMatch) return null;
 
     const [descriptionsData] = await Promise.all([
@@ -328,6 +579,8 @@ async function fetchFromGBIFSpecies(scientificName) {
       ? descriptionsData.results.map((item) => pickFirstText(item.description, item.value, item.text)).filter(Boolean).join(' ')
       : '';
 
+    const parsedAuth = parseAuthorship(firstMatch.authorship || '');
+
     return {
       key: firstMatch.key || null,
       taxonomy: {
@@ -337,6 +590,8 @@ async function fetchFromGBIFSpecies(scientificName) {
         order: pickFirstText(firstMatch.order),
         family: pickFirstText(firstMatch.family),
         genus: pickFirstText(firstMatch.genus),
+        taxonomic_authority: parsedAuth.taxonomic_authority || '',
+        authority_year: parsedAuth.authority_year || null,
       },
       habitat: deriveHabitatFromText(descriptionText),
       source: `https://www.gbif.org/species/${firstMatch.key}`,
@@ -357,19 +612,23 @@ function isWithinBangladesh(lat, lng) {
 async function fetchBangladeshCoordsFromGBIF(scientificName, taxonKey = null, limit = 15) {
   if (!scientificName && !taxonKey) return [];
 
-  const queryParams = new URLSearchParams({
-    country: 'BD',
-    hasCoordinate: 'true',
-    hasGeospatialIssue: 'false',
-    limit: '30',
-  });
-  if (taxonKey) {
-    queryParams.set('taxonKey', String(taxonKey));
-  } else {
-    queryParams.set('scientificName', scientificName);
-  }
+  const runGbifQuery = async ({ useTaxonKey, strictGeospatial }) => {
+    const queryParams = new URLSearchParams({
+      country: 'BD',
+      hasCoordinate: 'true',
+      limit: '40',
+    });
+    if (strictGeospatial) {
+      queryParams.set('hasGeospatialIssue', 'false');
+    }
+    if (useTaxonKey && taxonKey) {
+      queryParams.set('taxonKey', String(taxonKey));
+    } else if (scientificName) {
+      queryParams.set('scientificName', scientificName);
+    } else {
+      return [];
+    }
 
-  try {
     const data = await fetchJSON(`${GBIF_OCCURRENCE_SEARCH}?${queryParams.toString()}`, 12000);
     const results = Array.isArray(data.results) ? data.results : [];
     const seen = new Set();
@@ -395,8 +654,68 @@ async function fetchBangladeshCoordsFromGBIF(scientificName, taxonKey = null, li
     }
 
     return coords;
+  };
+
+  try {
+    let coords = await runGbifQuery({ useTaxonKey: Boolean(taxonKey), strictGeospatial: true });
+    if (coords.length === 0 && taxonKey && scientificName) {
+      coords = await runGbifQuery({ useTaxonKey: false, strictGeospatial: true });
+    }
+    if (coords.length === 0) {
+      coords = await runGbifQuery({ useTaxonKey: Boolean(taxonKey), strictGeospatial: false });
+    }
+    return coords;
   } catch (err) {
     console.error(`[Enrichment] GBIF Bangladesh coords lookup failed for "${scientificName}": ${err.message}`);
+    return [];
+  }
+}
+
+async function fetchBangladeshCoordsFromiNaturalist(scientificName, limit = 15) {
+  if (!scientificName) return [];
+  try {
+    const params = new URLSearchParams({
+      taxon_name: scientificName,
+      swlat: '20.3',
+      swlng: '88.0',
+      nelat: '26.7',
+      nelng: '92.7',
+      per_page: '30',
+      order_by: 'observed_on',
+    });
+    const data = await fetchJSON(`${INATURALIST_OBSERVATIONS}?${params.toString()}`, 12000);
+    const results = Array.isArray(data.results) ? data.results : [];
+    const seen = new Set();
+    const coords = [];
+
+    for (const obs of results) {
+      let lat = null;
+      let lng = null;
+      if (obs.geojson?.coordinates?.length === 2) {
+        lng = Number(obs.geojson.coordinates[0]);
+        lat = Number(obs.geojson.coordinates[1]);
+      } else if (typeof obs.location === 'string' && obs.location.includes(',')) {
+        const [rawLat, rawLng] = obs.location.split(',');
+        lat = Number(rawLat);
+        lng = Number(rawLng);
+      }
+      if (!isWithinBangladesh(lat, lng)) continue;
+
+      const dedupKey = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+      if (seen.has(dedupKey)) continue;
+      seen.add(dedupKey);
+
+      coords.push({
+        lat,
+        lng,
+        label: normalizeText(obs.place_guess || 'Bangladesh').slice(0, 120) || 'Bangladesh',
+      });
+      if (coords.length >= limit) break;
+    }
+
+    return coords;
+  } catch (err) {
+    console.error(`[Enrichment] iNaturalist BD coords lookup failed for "${scientificName}": ${err.message}`);
     return [];
   }
 }
@@ -451,6 +770,18 @@ async function fetchFromGBIF(scientificName, limit = 8, taxonKey = null) {
 /**
  * Query Wikidata for exact IDs (IUCN, EOL, iNaturalist, GBIF, Wikipedia)
  */
+const WIKIDATA_IUCN_QIDS = {
+  Q237350: 'EX',
+  Q239509: 'EW',
+  Q219127: 'CR',
+  Q11394: 'EN',
+  Q278113: 'VU',
+  Q719675: 'NT',
+  Q211005: 'LC',
+  Q3245245: 'DD',
+  Q3350324: 'NE',
+};
+
 async function fetchFromWikidata(scientificName) {
   if (!scientificName) return null;
   try {
@@ -466,7 +797,7 @@ async function fetchFromWikidata(scientificName) {
     if (candidates.length === 0) return null;
 
     const candidateIds = candidates.map((c) => c.id).filter(Boolean).join('|');
-    const entityData = await fetchJSON(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${candidateIds}&format=json&props=claims|sitelinks/urls`, 12000);
+    const entityData = await fetchJSON(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${candidateIds}&format=json&props=claims|sitelinks/urls|labels&languages=en|bn`, 12000);
     const entities = entityData.entities || {};
     const targetLower = scientificName.trim().toLowerCase();
 
@@ -507,12 +838,43 @@ async function fetchFromWikidata(scientificName) {
     if (wfo) links.wfo = `https://www.worldfloraonline.org/taxon/${wfo}`;
     if (bold) links.bold = `https://boldsystems.org/index.php/TaxBrowser_TaxonPage?taxid=${bold}`;
     if (col) links.col = `https://www.catalogueoflife.org/data/taxon/${col}`;
-    
+
     if (entity.sitelinks && entity.sitelinks.enwiki) {
       links.wikipedia = entity.sitelinks.enwiki.url;
     }
 
-    return links;
+    // English & Bengali common names (prefer P1843 taxon common name, fall back to Wikidata labels)
+    const commonClaims = Array.isArray(claims['P1843']) ? claims['P1843'] : [];
+    const findCommonByLang = (lang) => {
+      const hit = commonClaims.find((c) => c.mainsnak?.datavalue?.value?.language === lang);
+      return normalizeText(hit?.mainsnak?.datavalue?.value?.text || '');
+    };
+    const labelEn = normalizeText(entity.labels?.en?.value || '');
+    const labelBn = normalizeText(entity.labels?.bn?.value || '');
+    const englishName = findCommonByLang('en') || (labelEn && labelEn.toLowerCase() !== targetLower ? labelEn : '');
+    const bengaliName = findCommonByLang('bn') || labelBn || '';
+
+    // IUCN Global Conservation Status (P141) + assessment year qualifier (P585)
+    let conservationStatus = null;
+    let conservationStatusYear = null;
+    const statusClaim = Array.isArray(claims['P141']) ? claims['P141'][0] : null;
+    const statusQid = statusClaim?.mainsnak?.datavalue?.value?.id;
+    if (statusQid && WIKIDATA_IUCN_QIDS[statusQid]) {
+      conservationStatus = WIKIDATA_IUCN_QIDS[statusQid];
+      const timeVal = statusClaim?.qualifiers?.P585?.[0]?.mainsnak?.datavalue?.value?.time;
+      const yearMatch = typeof timeVal === 'string' ? timeVal.match(/^[+-]?(\d{4})/) : null;
+      if (yearMatch) {
+        conservationStatusYear = parseInt(yearMatch[1], 10);
+      }
+    }
+
+    return {
+      links,
+      englishName: englishName || null,
+      bengaliName: bengaliName || null,
+      conservationStatus,
+      conservationStatusYear,
+    };
   } catch (err) {
     console.error(`[Enrichment] Wikidata lookup failed for "${scientificName}": ${err.message}`);
     return null;
@@ -777,6 +1139,10 @@ async function fetchVideoForSpecies(scientificName) {
  */
 async function enrichByScientificName(scientificName) {
   const result = {
+    english_name: null,
+    bengali_name: null,
+    conservation_status: null,
+    conservation_status_year: null,
     description: null,
     habitat: null,
     taxonomy: null,
@@ -816,9 +1182,16 @@ async function enrichByScientificName(scientificName) {
     result.video_url = videoResult.value;
   }
 
-  // Process Wikidata links first
+  // Process Wikidata links, common names, and global IUCN conservation status
   if (wikidataResult.status === 'fulfilled' && wikidataResult.value) {
-    result.external_links = { ...result.external_links, ...wikidataResult.value };
+    const wd = wikidataResult.value;
+    if (wd.links) {
+      result.external_links = { ...result.external_links, ...wd.links };
+    }
+    if (wd.englishName) result.english_name = wd.englishName;
+    if (wd.bengaliName) result.bengali_name = wd.bengaliName;
+    if (wd.conservationStatus) result.conservation_status = wd.conservationStatus;
+    if (wd.conservationStatusYear) result.conservation_status_year = wd.conservationStatusYear;
   }
 
   // Fallback to Catalogue of Life
@@ -866,6 +1239,18 @@ async function enrichByScientificName(scientificName) {
         result.references = wiki.references;
         console.log(`[Enrichment] Wikipedia: got references (${wiki.references.length} chars)`);
       }
+      if (wiki.englishName && !result.english_name) {
+        result.english_name = wiki.englishName;
+      }
+      if (wiki.conservationStatus && !result.conservation_status) {
+        result.conservation_status = wiki.conservationStatus;
+      }
+      if (wiki.conservationStatusYear && !result.conservation_status_year) {
+        result.conservation_status_year = wiki.conservationStatusYear;
+      }
+      if (wiki.taxonomy) {
+        result.taxonomy = { ...wiki.taxonomy };
+      }
       if (wiki.thumbnail) {
         const commonsMeta = await fetchWikimediaCommonsMetadata(wiki.thumbnail);
         const wikimediaCredit = commonsMeta
@@ -881,6 +1266,10 @@ async function enrichByScientificName(scientificName) {
         });
         console.log(`[Enrichment] Wikipedia: got thumbnail`);
       }
+      if (Array.isArray(wiki.additionalImages) && wiki.additionalImages.length > 0) {
+        result.images.push(...wiki.additionalImages.slice(0, 2));
+        console.log(`[Enrichment] Wikipedia: got ${Math.min(2, wiki.additionalImages.length)} additional species-matching images`);
+      }
     } else if (wikiResult.status === 'rejected') {
       console.error(`[Enrichment] Wikipedia fetch failed:`, wikiResult.reason?.message);
     }
@@ -894,7 +1283,17 @@ async function enrichByScientificName(scientificName) {
     const gbifSpecies = gbifSpeciesResult.status === 'fulfilled' ? gbifSpeciesResult.value : null;
     if (gbifSpecies) {
       gbifTaxonKey = gbifSpecies.key || null;
-      if (!result.taxonomy) result.taxonomy = gbifSpecies.taxonomy;
+      if (gbifSpecies.taxonomy) {
+        if (!result.taxonomy) {
+          result.taxonomy = { ...gbifSpecies.taxonomy };
+        } else {
+          ['kingdom', 'phylum', 'class', 'order', 'family', 'genus', 'taxonomic_authority', 'authority_year'].forEach((rank) => {
+            if (!result.taxonomy[rank] && gbifSpecies.taxonomy[rank]) {
+              result.taxonomy[rank] = gbifSpecies.taxonomy[rank];
+            }
+          });
+        }
+      }
       if (!result.habitat && gbifSpecies.habitat) {
         result.habitat = gbifSpecies.habitat;
       }
@@ -919,6 +1318,12 @@ async function enrichByScientificName(scientificName) {
     if (bdCoords.length > 0) {
       result.coords.push(...bdCoords);
       console.log(`[Enrichment] GBIF BD coords: got ${bdCoords.length} coordinates`);
+    } else {
+      const inatCoords = await fetchBangladeshCoordsFromiNaturalist(scientificName, 15);
+      if (inatCoords.length > 0) {
+        result.coords.push(...inatCoords);
+        console.log(`[Enrichment] iNaturalist BD coords: got ${inatCoords.length} coordinates`);
+      }
     }
   }
 

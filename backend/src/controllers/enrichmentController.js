@@ -44,6 +44,10 @@ async function previewSpeciesEnrichment(req, res) {
     res.json({
       success: true,
       data: {
+        english_name: enriched.english_name || null,
+        bengali_name: enriched.bengali_name || null,
+        conservation_status: enriched.conservation_status || null,
+        conservation_status_year: enriched.conservation_status_year || null,
         description: enriched.description || null,
         habitat: enriched.habitat || null,
         references: enriched.references || null,
@@ -78,7 +82,7 @@ async function enrichSpeciesById(req, res, next) {
     }
 
     const spRes = await client.query(
-      'SELECT id, scientific_name, description, habitat, "references", location_coordinates FROM species WHERE id = $1',
+      'SELECT id, scientific_name, english_name, bengali_name, conservation_status, conservation_status_year, description, habitat, "references", location_coordinates FROM species WHERE id = $1',
       [id]
     );
     if (spRes.rows.length === 0) {
@@ -110,6 +114,26 @@ async function enrichSpeciesById(req, res, next) {
     await client.query('BEGIN');
 
     const updates = {};
+
+    if (enriched.english_name && (!species.english_name || species.english_name.trim() === '')) {
+      updates.english_name = enriched.english_name;
+      await client.query('UPDATE species SET english_name = $1 WHERE id = $2', [enriched.english_name, id]);
+    }
+
+    if (enriched.bengali_name && (!species.bengali_name || species.bengali_name.trim() === '')) {
+      updates.bengali_name = enriched.bengali_name;
+      await client.query('UPDATE species SET bengali_name = $1 WHERE id = $2', [enriched.bengali_name, id]);
+    }
+
+    if (enriched.conservation_status && (!species.conservation_status || species.conservation_status.trim() === '')) {
+      updates.conservation_status = enriched.conservation_status;
+      await client.query('UPDATE species SET conservation_status = $1 WHERE id = $2', [enriched.conservation_status, id]);
+    }
+
+    if (enriched.conservation_status_year && !species.conservation_status_year) {
+      updates.conservation_status_year = enriched.conservation_status_year;
+      await client.query('UPDATE species SET conservation_status_year = $1 WHERE id = $2', [enriched.conservation_status_year, id]);
+    }
 
     if (enriched.description && (!species.description || species.description.trim() === '')) {
       updates.description = enriched.description;
@@ -160,23 +184,27 @@ async function enrichSpeciesById(req, res, next) {
 
     if (enriched.taxonomy && typeof enriched.taxonomy === 'object') {
       await client.query(
-        `INSERT INTO taxonomy (species_id, kingdom, phylum, class, "order", family, genus)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO taxonomy (species_id, kingdom, phylum, class, "order", family, genus, taxonomic_authority, authority_year)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (species_id) DO UPDATE SET
-           kingdom = COALESCE(EXCLUDED.kingdom, taxonomy.kingdom),
-           phylum  = COALESCE(EXCLUDED.phylum, taxonomy.phylum),
-           class   = COALESCE(EXCLUDED.class, taxonomy.class),
-           "order" = COALESCE(EXCLUDED."order", taxonomy."order"),
-           family  = COALESCE(EXCLUDED.family, taxonomy.family),
-           genus   = COALESCE(EXCLUDED.genus, taxonomy.genus)`,
+           kingdom             = COALESCE(NULLIF(taxonomy.kingdom, ''), EXCLUDED.kingdom),
+           phylum              = COALESCE(NULLIF(taxonomy.phylum, ''), EXCLUDED.phylum),
+           class               = COALESCE(NULLIF(taxonomy.class, ''), EXCLUDED.class),
+           "order"             = COALESCE(NULLIF(taxonomy."order", ''), EXCLUDED."order"),
+           family              = COALESCE(NULLIF(taxonomy.family, ''), EXCLUDED.family),
+           genus               = COALESCE(NULLIF(taxonomy.genus, ''), EXCLUDED.genus),
+           taxonomic_authority = COALESCE(NULLIF(taxonomy.taxonomic_authority, ''), EXCLUDED.taxonomic_authority),
+           authority_year      = COALESCE(taxonomy.authority_year, EXCLUDED.authority_year)`,
         [
           id,
-          enriched.taxonomy.kingdom,
-          enriched.taxonomy.phylum,
-          enriched.taxonomy.class,
-          enriched.taxonomy.order,
-          enriched.taxonomy.family,
-          enriched.taxonomy.genus,
+          enriched.taxonomy.kingdom || null,
+          enriched.taxonomy.phylum || null,
+          enriched.taxonomy.class || null,
+          enriched.taxonomy.order || null,
+          enriched.taxonomy.family || null,
+          enriched.taxonomy.genus || null,
+          enriched.taxonomy.taxonomic_authority || null,
+          enriched.taxonomy.authority_year || null,
         ]
       );
       updates.taxonomy_added = true;
@@ -206,6 +234,11 @@ async function enrichSpeciesById(req, res, next) {
 
     let imagesAdded = 0;
     if (Array.isArray(enriched.images) && enriched.images.length > 0) {
+      const existingPrimaryRes = await client.query(
+        'SELECT id FROM images WHERE species_id = $1 AND is_primary = TRUE LIMIT 1',
+        [id]
+      );
+      let hasPrimary = existingPrimaryRes.rows.length > 0;
       const images = enriched.images.slice(0, 8);
       for (const img of images) {
         if (!img || !img.url) continue;
@@ -224,10 +257,12 @@ async function enrichSpeciesById(req, res, next) {
         try {
           const exists = await client.query('SELECT id FROM images WHERE species_id = $1 AND image_url = $2', [id, normalizedUrl]);
           if (exists.rows.length === 0) {
+            const makePrimary = !hasPrimary;
             await client.query(
               'INSERT INTO images (species_id, image_url, image_credit, is_primary) VALUES ($1, $2, $3, $4)',
-              [id, normalizedUrl, img.image_credit || img.source || null, false]
+              [id, normalizedUrl, img.image_credit || img.source || null, makePrimary]
             );
+            if (makePrimary) hasPrimary = true;
             imagesAdded += 1;
           } else if (img.image_credit) {
             await client.query(
@@ -271,6 +306,9 @@ async function enrichSpeciesById(req, res, next) {
       message: 'Enrichment completed',
       data: {
         species_id: id,
+        english_name_added: Boolean(updates.english_name),
+        bengali_name_added: Boolean(updates.bengali_name),
+        conservation_status_added: Boolean(updates.conservation_status),
         description_added: Boolean(updates.description),
         habitat_added: Boolean(updates.habitat),
         taxonomy_added: Boolean(updates.taxonomy_added),

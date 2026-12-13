@@ -23,7 +23,7 @@ The **Flora and Fauna Database of Bangladesh (FFDB)** is an authoritative, commu
 
 ## Key Features
 
-- **Comprehensive Catalog** — Browse, search, and filter species of flora and fauna found in Bangladesh.
+- **Comprehensive Catalog** — Browse, search, and filter species of flora and fauna found in Bangladesh with AND-combined filters (`category`, `group`, global & BD conservation status, `origin`, `residency_status`, taxonomy) and a **Clear Filters** reset.
 - **Bilingual Support** — Primary English, Bangla (বাংলা), and binomial scientific names for all species.
 - **IUCN Conservation Status** — Global and Bangladesh national IUCN threat categories (EX, EW, RE, CR, EN, VU, NT, LC, DD, NE) with color-coded badges.
 - **Taxonomic Classification** — Complete scientific taxonomy hierarchy (Kingdom → Phylum → Class → Order → Family → Genus) with taxonomic authority details.
@@ -31,11 +31,11 @@ The **Flora and Fauna Database of Bangladesh (FFDB)** is an authoritative, commu
 - **Rich Media & Galleries** — Multiple images per species with attribution, image credits, specimen video/audio support (with dark-mode native audio, top-edge progress bar, and video loading spinner), branded **FFDB.** SVG loading shimmer & broken-image placeholders, progressive low-res → 960px background loading via same-origin image proxy (`/api/image-proxy`) with `no-referrer` fallback, zoomable lightbox with keyboard & touch navigation, and dynamic aspect-ratio rendering.
 - **Specimen Sex Identification** — Optional male/female tagging per image with monochrome SVG indicator overlays on thumbnails, gallery cards, and lightbox — ideal for sexually dimorphic species.
 - **Multi-Source Cross References** — Direct integrations and links to Wikipedia, IUCN Red List, GBIF, Plants of the World Online (POWO), BOLD Systems, World Flora Online (WFO), EOL, and iNaturalist.
-- **Automated Data Enrichment** — One-click enrichment pulling descriptions, taxonomy & authority/year (Wikipedia taxobox + GBIF Backbone `/match` fallback), English/Bengali names & global IUCN status/year (Wikidata/Wikipedia), up to 2 species-matched additional Wikipedia images with Commons credits, references, audio/video, and Bangladesh coordinates (GBIF + iNaturalist fallback).
+- **Automated Data Enrichment** — One-click enrichment pulling descriptions, taxonomy & authority/year (Wikipedia taxobox + GBIF Backbone `/match` fallback), English/Bengali names & global IUCN status/year (Wikidata/Wikipedia), up to 2 species-matched additional Wikipedia images (`ImageDescription` scanning, auto-detected image `sex`, Commons credits, and iNaturalist photo fallback), references, audio/video, and Bangladesh coordinates (GBIF + iNaturalist fallback).
 - **Visual & HTML References Editor** — Lightweight classic-style editor with **Visual / HTML** toggle, ordered/bullet lists, bold, italic, and link controls across Add, Edit, and inline Species Detail modals.
 - **Public REST API & Open Data Dumps** — Clean JSON endpoints with interactive documentation (`/api-docs`), 15-minute cached bulk data dumps (`/api/public/data-dump?format=json|csv|dwca`) including GBIF-compatible **Darwin Core Archive (DwC-A)** exports (`eml.xml`, `meta.xml`, `occurrence.txt`, `taxa.txt`, `multimedia.txt`).
 - **Community Contributions** — Public submission workflow (`/contribute`, supporting `?scientific_name=` URL prefill) with anti-spam rate limiting; submissions are queued for admin review before publishing.
-- **Role-Based Admin & Contributor Portal** — Secure JWT authentication with token rotation, slide-out drawer quick editing, draft/pending previews, and bulk actions.
+- **Role-Based Admin & Contributor Portal** — Secure JWT authentication with token rotation, slide-out drawer quick editing, draft/pending previews (published records automatically redirect `/species/preview/:id` to `/species/<public_id>`), and bulk actions.
 - **Database Import & Export** — Full database backup and restoration via JSON, CSV, and XLSX formats.
 - **SEO & Social Sharing** — Bot prerendering middleware, dynamic JSON-LD structured data (`Taxon`, `Article`, `BreadcrumbList`), Open Graph, Twitter Cards, dynamic XML sitemaps, and robots.txt.
 - **Modern Responsive Design** — Dark/light theme support, accessible design tokens, custom SVG icons, responsive mobile navigation, and smooth image transitions across all devices including iOS Safari.
@@ -243,7 +243,7 @@ Interactive documentation is available at `/api-docs`.
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `GET` | `/api/species` | Public | List published species (filters: category, status, origin, pagination) |
+| `GET` | `/api/species` | Public | List published species (filters: `category`, `group`, `conservation_status`, `bd_conservation_status`, `origin`, `residency_status`, pagination) |
 | `GET` | `/api/species/:id` | Public | Get single species by `public_id` or internal ID (images include `sex` field) |
 | `POST` | `/api/species/contribute` | Public | Community submission (rate limited, saved as draft) |
 | `GET` | `/api/search?q=tiger` | Public | Omni-search across scientific, English, and Bangla names |
@@ -262,7 +262,7 @@ Interactive documentation is available at `/api-docs`.
 
 - **Python (`pyffdb`):** [github.com/ffdbproject/pyffdb](https://github.com/ffdbproject/pyffdb) (`pip install git+https://github.com/ffdbproject/pyffdb.git`) — offline-cached bulk dataset loader, polite throttling, optional `pandas` DataFrame output, and example Jupyter notebooks.
 - **R (`rffdb`):** [github.com/ffdbproject/rffdb](https://github.com/ffdbproject/rffdb) (`remotes::install_github("ffdbproject/rffdb")`) — offline-cached `data.frame` API client with `httr2` retry/backoff and R Markdown examples.
-- **Browser Extension (`FFDB Companion`):** [https://github.com/ffdbproject/ffdb-companion](https://github.com/ffdbproject/ffdb-companion) — Manifest V3 extension for Chrome, Edge, Brave, and Firefox with right-click species lookup, offline toolbar search, and live **In FFDB / Contribute +** badges on Wikipedia, GBIF, and iNaturalist.
+- **Browser Extension (`FFDB Companion`):** Manifest V3 extension for Chrome, Edge, Brave, and Firefox with right-click species lookup, offline toolbar search, and live **In FFDB / Contribute +** badges on Wikipedia, GBIF, and iNaturalist.
 
 ---
 

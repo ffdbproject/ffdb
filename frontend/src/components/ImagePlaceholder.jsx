@@ -6,7 +6,6 @@
  */
 export default function ImagePlaceholder({
   variant = 'broken', // 'loading' | 'broken'
-  category = 'flora', // 'flora' | 'fauna'
   compact = false,    // true for small 82x46 thumbnails (omits text)
   className = '',
   style,
@@ -22,44 +21,6 @@ export default function ImagePlaceholder({
       aria-label={isLoading ? 'Loading image' : label}
     >
       <div className="ffdb-img-placeholder-inner">
-        {!isLoading && !compact && (
-          category === 'fauna' ? (
-            <svg
-              className="ffdb-img-placeholder-icon"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="11" cy="4" r="2" />
-              <circle cx="18" cy="8" r="2" />
-              <circle cx="20" cy="16" r="2" />
-              <path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z" />
-            </svg>
-          ) : (
-            <svg
-              className="ffdb-img-placeholder-icon"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" />
-              <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" />
-            </svg>
-          )
-        )}
-
         {/* Official FFDB. wordmark from favicon.svg */}
         <svg
           className="ffdb-img-placeholder-wordmark"

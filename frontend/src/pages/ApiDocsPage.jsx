@@ -6,7 +6,7 @@ const endpointGroups = [
     items: [
       { method: 'GET', path: '/api/health', summary: 'Health check' },
       { method: 'GET', path: '/api/public/data-dump?format=json|csv|dwca', summary: 'Bulk download published species dataset (JSON, CSV, or Darwin Core Archive ZIP) with Bangla names, taxonomy authority, conservation assessments, images, audio, video, references, and links' },
-      { method: 'GET', path: '/api/species', summary: 'List published species with pagination and filters' },
+      { method: 'GET', path: '/api/species', summary: 'List published species with pagination and AND-combined filters (category, group, conservation_status, bd_conservation_status, origin, residency_status, taxonomy)' },
       { method: 'GET', path: '/api/species/:id', summary: 'Fetch a single species with taxonomy and images (including credit and optional specimen sex)' },
       { method: 'POST', path: '/api/species/contribute', summary: 'Public contribution endpoint (always stored as draft)' },
       { method: 'GET', path: '/api/search?q=term', summary: 'Search by scientific, English, or Bangla name' },
@@ -119,8 +119,8 @@ curl ${siteOrigin || 'https://your-domain.com'}/api/species/3
 # Search by name
 curl ${siteOrigin || 'https://your-domain.com'}/api/search?q=tiger
 
-# Filter by category and conservation status
-curl "${siteOrigin || 'https://your-domain.com'}/api/species?category=fauna&conservation_status=EN"
+# Filter by group, global IUCN, and Bangladesh IUCN status
+curl "${siteOrigin || 'https://your-domain.com'}/api/species?group=birds&conservation_status=EN&bd_conservation_status=CR"
 
 # Autocomplete suggestions
 curl ${siteOrigin || 'https://your-domain.com'}/api/search/suggest?q=pan`}</code></pre>

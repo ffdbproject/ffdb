@@ -11,9 +11,11 @@ function getFiltersFromSearch(search) {
     limit: 12,
     cursor: params.get('cursor') || '',
     category: params.get('category') || '',
+    group: params.get('group') || '',
     origin: params.get('origin') || '',
     residency_status: params.get('residency_status') || '',
     conservation_status: params.get('conservation_status') || '',
+    bd_conservation_status: params.get('bd_conservation_status') || '',
     kingdom: params.get('kingdom') || '',
     phylum: params.get('phylum') || '',
     class: params.get('class') || '',
@@ -28,9 +30,11 @@ function buildSearchFromFilters(filters) {
   if (filters.page && filters.page !== 1) params.set('page', String(filters.page));
   if (filters.cursor) params.set('cursor', filters.cursor);
   if (filters.category) params.set('category', filters.category);
+  if (filters.group) params.set('group', filters.group);
   if (filters.origin) params.set('origin', filters.origin);
   if (filters.residency_status) params.set('residency_status', filters.residency_status);
   if (filters.conservation_status) params.set('conservation_status', filters.conservation_status);
+  if (filters.bd_conservation_status) params.set('bd_conservation_status', filters.bd_conservation_status);
   if (filters.kingdom) params.set('kingdom', filters.kingdom);
   if (filters.phylum) params.set('phylum', filters.phylum);
   if (filters.class) params.set('class', filters.class);
@@ -38,6 +42,24 @@ function buildSearchFromFilters(filters) {
   if (filters.family) params.set('family', filters.family);
   if (filters.genus) params.set('genus', filters.genus);
   return params.toString();
+}
+
+function buildApiParams(filters, includeCursor = false) {
+  const params = { page: filters.page, limit: filters.limit };
+  if (includeCursor && filters.cursor) params.cursor = filters.cursor;
+  if (filters.category) params.category = filters.category;
+  if (filters.group) params.group = filters.group;
+  if (filters.origin) params.origin = filters.origin;
+  if (filters.residency_status) params.residency_status = filters.residency_status;
+  if (filters.conservation_status) params.conservation_status = filters.conservation_status;
+  if (filters.bd_conservation_status) params.bd_conservation_status = filters.bd_conservation_status;
+  if (filters.kingdom) params.kingdom = filters.kingdom;
+  if (filters.phylum) params.phylum = filters.phylum;
+  if (filters.class) params.class = filters.class;
+  if (filters.order) params.order = filters.order;
+  if (filters.family) params.family = filters.family;
+  if (filters.genus) params.genus = filters.genus;
+  return params;
 }
 
 export default function SpeciesListPage() {
@@ -107,18 +129,7 @@ export default function SpeciesListPage() {
 
             // Silently check for updates if cache is older than 60s
             try {
-              const params = { page: filters.page, limit: filters.limit };
-              if (filters.category) params.category = filters.category;
-              if (filters.origin) params.origin = filters.origin;
-              if (filters.residency_status) params.residency_status = filters.residency_status;
-              if (filters.conservation_status) params.conservation_status = filters.conservation_status;
-              if (filters.kingdom) params.kingdom = filters.kingdom;
-              if (filters.phylum) params.phylum = filters.phylum;
-              if (filters.class) params.class = filters.class;
-              if (filters.order) params.order = filters.order;
-              if (filters.family) params.family = filters.family;
-              if (filters.genus) params.genus = filters.genus;
-              const res = await speciesAPI.getAll(params);
+              const res = await speciesAPI.getAll(buildApiParams(filters, false));
               const nextPublished = res.data.filter((item) => item.status === 'published');
               if (JSON.stringify(nextPublished) !== JSON.stringify(published)) {
                 setSpecies(nextPublished);
@@ -133,20 +144,7 @@ export default function SpeciesListPage() {
 
       setLoading(true);
       try {
-        const params = { page: filters.page, limit: filters.limit };
-        if (filters.cursor) params.cursor = filters.cursor;
-        if (filters.category) params.category = filters.category;
-        if (filters.origin) params.origin = filters.origin;
-        if (filters.residency_status) params.residency_status = filters.residency_status;
-        if (filters.conservation_status) params.conservation_status = filters.conservation_status;
-        if (filters.kingdom) params.kingdom = filters.kingdom;
-        if (filters.phylum) params.phylum = filters.phylum;
-        if (filters.class) params.class = filters.class;
-        if (filters.order) params.order = filters.order;
-        if (filters.family) params.family = filters.family;
-        if (filters.genus) params.genus = filters.genus;
-
-        const res = await speciesAPI.getAll(params);
+        const res = await speciesAPI.getAll(buildApiParams(filters, true));
         setSpecies(res.data.filter((item) => item.status === 'published'));
         setPagination(res.pagination);
         // Intentionally avoid aggressive preloading here; the image queue in
@@ -257,7 +255,7 @@ export default function SpeciesListPage() {
         <meta name="twitter:title" content="Browse Species - FFDB" />
         <meta name="twitter:description" content="Browse the complete catalog of flora and fauna species in Bangladesh." />
         {/* Prevent Google from indexing paginated/filtered variants as separate pages */}
-        {(filters.page > 1 || filters.category || filters.origin || filters.residency_status || filters.conservation_status) && (
+        {(filters.page > 1 || filters.category || filters.group || filters.origin || filters.residency_status || filters.conservation_status || filters.bd_conservation_status) && (
           <meta name="robots" content="noindex, follow" />
         )}
         <link rel="canonical" href={canonicalUrl} />
@@ -283,11 +281,48 @@ export default function SpeciesListPage() {
 
         <select
           className="filter-select"
+          value={filters.group}
+          onChange={(e) => handleFilterChange('group', e.target.value)}
+          id="filter-group"
+        >
+          <option value="">All Groups</option>
+          <option value="birds">Birds</option>
+          <option value="mammals">Mammals</option>
+          <option value="reptiles">Reptiles</option>
+          <option value="amphibians">Amphibians</option>
+          <option value="fishes">Fishes</option>
+          <option value="insects">Insects</option>
+          <option value="arachnids">Arachnids</option>
+          <option value="plants">Plants</option>
+          <option value="fungi">Fungi</option>
+        </select>
+
+        <select
+          className="filter-select"
           value={filters.conservation_status}
           onChange={(e) => handleFilterChange('conservation_status', e.target.value)}
           id="filter-conservation"
         >
-          <option value="">All Conservation Status</option>
+          <option value="">All Global Conservation Status</option>
+          <option value="NE">NE — Not Evaluated</option>
+          <option value="DD">DD — Data Deficient</option>
+          <option value="LC">LC — Least Concern</option>
+          <option value="NT">NT — Near Threatened</option>
+          <option value="VU">VU — Vulnerable</option>
+          <option value="EN">EN — Endangered</option>
+          <option value="CR">CR — Critically Endangered</option>
+          <option value="RE">RE — Regionally Extinct</option>
+          <option value="EW">EW — Extinct in the Wild</option>
+          <option value="EX">EX — Extinct</option>
+        </select>
+
+        <select
+          className="filter-select"
+          value={filters.bd_conservation_status}
+          onChange={(e) => handleFilterChange('bd_conservation_status', e.target.value)}
+          id="filter-bd-conservation"
+        >
+          <option value="">All BD Conservation Status</option>
           <option value="NE">NE — Not Evaluated</option>
           <option value="DD">DD — Data Deficient</option>
           <option value="LC">LC — Least Concern</option>
@@ -322,6 +357,18 @@ export default function SpeciesListPage() {
           <option value="migratory">Migratory</option>
           <option value="vagrant">Vagrant</option>
         </select>
+
+        {(filters.category || filters.group || filters.conservation_status || filters.bd_conservation_status || filters.origin || filters.residency_status || activeTaxonomyFilters.length > 0) && (
+          <button
+            type="button"
+            id="filter-clear-all"
+            className="btn btn-secondary btn-sm"
+            onClick={() => navigate(location.pathname, { replace: true })}
+            style={{ whiteSpace: 'nowrap' }}
+          >
+            Clear Filters
+          </button>
+        )}
       </div>
 
       {activeTaxonomyFilters.length > 0 && (

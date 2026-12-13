@@ -307,7 +307,7 @@ async function getAllSpecies(req, res, next) {
     const cursorParam = req.query.cursor || null;
 
     // Optional filters
-    const { category, status, conservation_status, residency_status, origin, kingdom, phylum, class: className, order, family, genus, search, q } = req.query;
+    const { category, status, conservation_status, bd_conservation_status, residency_status, origin, group, kingdom, phylum, class: className, order, family, genus, search, q } = req.query;
     const searchTerm = (search || q || '').trim();
 
     // Build dynamic WHERE clause
@@ -376,6 +376,34 @@ async function getAllSpecies(req, res, next) {
     if (conservation_status) {
       conditions.push(`s.conservation_status = $${paramIndex++}`);
       values.push(conservation_status);
+    }
+
+    if (bd_conservation_status) {
+      conditions.push(`s.bd_conservation_status = $${paramIndex++}`);
+      values.push(bd_conservation_status);
+    }
+
+    if (group) {
+      const g = String(group).trim().toLowerCase();
+      if (g === 'birds') {
+        conditions.push(`LOWER(t.class) = 'aves'`);
+      } else if (g === 'mammals') {
+        conditions.push(`LOWER(t.class) = 'mammalia'`);
+      } else if (g === 'reptiles') {
+        conditions.push(`LOWER(t.class) IN ('reptilia', 'squamata', 'testudines', 'crocodylia')`);
+      } else if (g === 'amphibians') {
+        conditions.push(`LOWER(t.class) = 'amphibia'`);
+      } else if (g === 'fishes') {
+        conditions.push(`LOWER(t.class) IN ('actinopterygii', 'chondrichthyes', 'teleostei', 'elasmobranchii', 'osteichthyes')`);
+      } else if (g === 'insects') {
+        conditions.push(`LOWER(t.class) = 'insecta'`);
+      } else if (g === 'arachnids') {
+        conditions.push(`LOWER(t.class) = 'arachnida'`);
+      } else if (g === 'plants') {
+        conditions.push(`(s.category = 'flora' AND LOWER(COALESCE(t.kingdom, 'plantae')) <> 'fungi')`);
+      } else if (g === 'fungi') {
+        conditions.push(`LOWER(t.kingdom) = 'fungi'`);
+      }
     }
 
     if (residency_status) {

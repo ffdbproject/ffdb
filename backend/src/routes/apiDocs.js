@@ -56,8 +56,12 @@ router.get('/openapi.json', (req, res) => {
             { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1 } },
             { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100 } },
             { name: 'category', in: 'query', schema: { type: 'string', enum: ['flora', 'fauna'] } },
+            { name: 'group', in: 'query', schema: { type: 'string', enum: ['birds', 'mammals', 'reptiles', 'amphibians', 'fishes', 'insects', 'arachnids', 'plants', 'fungi'] } },
             { name: 'status', in: 'query', schema: { type: 'string', enum: ['draft', 'pending_review', 'published'] } },
             { name: 'conservation_status', in: 'query', schema: { type: 'string' } },
+            { name: 'bd_conservation_status', in: 'query', schema: { type: 'string' } },
+            { name: 'origin', in: 'query', schema: { type: 'string', enum: ['native', 'exotic'] } },
+            { name: 'residency_status', in: 'query', schema: { type: 'string', enum: ['resident', 'migratory', 'vagrant'] } },
           ],
           responses: {
             200: { description: 'Paginated species list' },

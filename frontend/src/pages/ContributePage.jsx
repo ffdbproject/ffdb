@@ -185,9 +185,16 @@ export default function ContributePage() {
           lineHeight: 1.5,
           marginBottom: '28px',
         }}>
-          <span>All submissions enter as</span>
-          <strong>Draft</strong>
-          <span>and require admin review before publication.</span>
+          <span>
+            All submissions enter as <strong>Draft</strong> and require admin review before publication. Want to help us expand the database more efficiently? Email us at{' '}
+            <a
+              href="mailto:ffdbproject@gmail.com"
+              style={{ color: 'var(--accent-primary)', fontWeight: 600, textDecoration: 'underline' }}
+            >
+              ffdbproject@gmail.com
+            </a>{' '}
+            to work directly with our team through the admin panel.
+          </span>
         </div>
 
         {/* Error display */}

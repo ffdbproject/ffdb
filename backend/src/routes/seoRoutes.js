@@ -97,22 +97,108 @@ router.get('/robots.txt', (req, res) => {
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
 
-  let txt = 'User-agent: facebookexternalhit\n';
-  txt += 'Allow: /\n\n';
-  txt += 'User-agent: Facebot\n';
-  txt += 'Allow: /\n\n';
-  txt += 'User-agent: Twitterbot\n';
-  txt += 'Allow: /\n\n';
-  txt += 'User-agent: Googlebot\n';
-  txt += 'Allow: /\n\n';
-  txt += 'User-agent: *\n';
-  txt += 'Allow: /\n';
-  txt += 'Disallow: /admin\n';
-  txt += 'Disallow: /api/\n\n';
-  txt += `Sitemap: ${domain}/sitemap.xml\n`;
+  const rules = [
+    'User-agent: facebookexternalhit',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: Facebot',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: Twitterbot',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: Googlebot',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: Bingbot',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: Applebot',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: DuckDuckBot',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: YandexBot',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: Baiduspider',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: OAI-SearchBot',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: ChatGPT-User',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: PerplexityBot',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: Claude-SearchBot',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: DuckAssistBot',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: GPTBot',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: ClaudeBot',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: Google-Extended',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: CCBot',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /api/',
+    '',
+    `Sitemap: ${domain}/sitemap.xml`,
+    '',
+  ];
 
   res.header('Content-Type', 'text/plain');
-  res.send(txt);
+  res.send(rules.join('\n'));
 });
 
 /**

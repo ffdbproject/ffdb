@@ -53,6 +53,7 @@ async function exportDatabase(req, res) {
       scientific_name: s.scientific_name,
       english_name: s.english_name,
       bengali_name: s.bengali_name,
+      other_names: s.other_names || '',
       category: s.category,
       origin: s.origin,
       description: s.description,
@@ -149,15 +150,16 @@ async function importDatabase(req, res) {
       // Insert species
       const insertRes = await client.query(
         `INSERT INTO species (
-          scientific_name, english_name, bengali_name, category, origin,
+          scientific_name, english_name, bengali_name, other_names, category, origin,
           description, habitat, conservation_status, location_coordinates, status,
           public_id, internal_id, external_links, references, residency_status,
           video_url, audio_url, audio_credit
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
         [
           s.scientific_name,
           s.english_name || null,
           s.bengali_name || null,
+          s.other_names || null,
           s.category || 'flora',
           s.origin || 'native',
           s.description || null,

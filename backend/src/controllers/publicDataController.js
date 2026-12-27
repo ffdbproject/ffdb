@@ -14,7 +14,7 @@ async function loadPublishedDumpData() {
     // 1. Query only published species
     const speciesRes = await pool.query(
       `SELECT
-        id, public_id, scientific_name, english_name, bengali_name,
+        id, public_id, scientific_name, english_name, bengali_name, other_names,
         category, origin, description, habitat, conservation_status,
         conservation_status_year, bd_conservation_status, bd_conservation_status_year,
         residency_status, location_coordinates, external_links, "references",
@@ -65,6 +65,7 @@ async function loadPublishedDumpData() {
       scientific_name: s.scientific_name,
       english_name: s.english_name,
       bengali_name: s.bengali_name,
+      other_names: s.other_names || null,
       category: s.category,
       origin: s.origin,
       conservation_status: s.conservation_status,
@@ -122,6 +123,7 @@ async function getPublicDataDump(req, res) {
         scientific_name: s.scientific_name,
         english_name: s.english_name || '',
         bengali_name: s.bengali_name || '',
+        other_names: s.other_names || '',
         category: s.category,
         origin: s.origin || '',
         conservation_status: s.conservation_status || '',

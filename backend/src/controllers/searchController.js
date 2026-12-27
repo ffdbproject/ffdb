@@ -46,6 +46,7 @@ async function omniSearch(req, res, next) {
       s.scientific_name ILIKE $${paramIndex}
       OR s.english_name ILIKE $${paramIndex}
       OR s.bengali_name ILIKE $${paramIndex}
+      OR s.other_names ILIKE $${paramIndex}
     )`);
     values.push(searchTerm);
     paramIndex++;
@@ -75,6 +76,7 @@ async function omniSearch(req, res, next) {
         s.scientific_name,
         s.english_name,
         s.bengali_name,
+        s.other_names,
         s.category,
         s.conservation_status,
         s.habitat,
@@ -93,7 +95,8 @@ async function omniSearch(req, res, next) {
           WHEN s.scientific_name ILIKE $1 THEN 1
           WHEN s.english_name ILIKE $1 THEN 2
           WHEN s.bengali_name ILIKE $1 THEN 3
-          ELSE 4
+          WHEN s.other_names ILIKE $1 THEN 4
+          ELSE 5
         END,
         s.scientific_name ASC
       LIMIT $${paramIndex++} OFFSET $${paramIndex++}
@@ -143,6 +146,7 @@ async function searchSuggest(req, res, next) {
         s.scientific_name,
         s.english_name,
         s.bengali_name,
+        s.other_names,
         s.category,
         i.image_url AS primary_image
       FROM species s

@@ -62,7 +62,7 @@ if (process.env.NODE_ENV === 'production') {
 // ============================================================
 // Identifies search engine & social media bots to exclude from rate limiting
 function isBotUserAgent(userAgent) {
-  const botPattern = /bot|crawler|spider|crawling|facebookexternalhit|facebot|twitterbot|slackbot|linkedinbot|discordbot|applebot|whatsapp|telegrambot|googlebot|bingbot|yandexbot/i;
+  const botPattern = /bot|crawler|spider|crawling|google-inspectiontool|googleother|storebot-google|apis-google|mediapartners-google|feedfetcher-google|chatgpt-user|claude-user|perplexity-user|facebookexternalhit|facebot|twitterbot|slackbot|linkedinbot|discordbot|applebot|whatsapp|telegrambot|googlebot|bingbot|yandexbot/i;
   return botPattern.test((userAgent || '').toLowerCase());
 }
 
@@ -379,5 +379,9 @@ app.listen(PORT, () => {
 
 // Test database connection in the background
 testConnection().catch(err => console.error('[DB] Startup test failed:', err.message));
+
+// Start lightweight nightly taxonomy audit scheduler (non-blocking)
+const { startTaxonomyAuditScheduler } = require('./services/taxonomyAuditService');
+startTaxonomyAuditScheduler();
 
 module.exports = app;

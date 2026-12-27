@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS species (
     scientific_name VARCHAR(255) NOT NULL,
     english_name    VARCHAR(255),
     bengali_name    VARCHAR(255),             -- বাংলা নাম (UTF-8)
+    other_names     TEXT,                     -- Comma-separated alternate English/Bengali names
     category        VARCHAR(10)  NOT NULL 
                     CHECK (category IN ('flora', 'fauna')),
     description     TEXT,
@@ -36,6 +37,7 @@ CREATE TABLE IF NOT EXISTS species (
     status          VARCHAR(20) NOT NULL DEFAULT 'draft'
                     CHECK (status IN ('draft', 'pending_review', 'published')),
     published_at    TIMESTAMPTZ,
+    taxonomy_checked_at TIMESTAMPTZ,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT species_scientific_name_key UNIQUE (scientific_name)
@@ -200,6 +202,32 @@ CREATE TABLE IF NOT EXISTS site_notice (
 );
 
 INSERT INTO site_notice (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+
+-- ============================================================
+-- 8. TAXONOMY ALERTS
+-- Automated taxonomic name-change suggestions pending admin review.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS taxonomy_alerts (
+    id                  SERIAL PRIMARY KEY,
+    species_id          INTEGER NOT NULL REFERENCES species(id) ON DELETE CASCADE,
+    current_name        VARCHAR(255) NOT NULL,
+    suggested_name      VARCHAR(255) NOT NULL,
+    suggested_authority VARCHAR(255),
+    suggested_year      INTEGER,
+    source              VARCHAR(50) NOT NULL DEFAULT 'gbif',
+    external_key        VARCHAR(100),
+    match_confidence    INTEGER,
+    status              VARCHAR(20) NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending', 'approved', 'dismissed')),
+    reviewed_at         TIMESTAMPTZ,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_taxonomy_alert_species_suggested UNIQUE (species_id, suggested_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_taxonomy_alerts_status ON taxonomy_alerts (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_taxonomy_alerts_species_id ON taxonomy_alerts (species_id);
 
 
 -- ============================================================

@@ -52,4 +52,46 @@ function normalizeImageUrl(url) {
   return url;
 }
 
-module.exports = { normalizeOptionalString, normalizeImageUrl };
+/**
+ * Parse a comma-separated string (or array) of alternate names into a trimmed,
+ * case-insensitively deduplicated array.
+ * @param {string|string[]} value
+ * @returns {string[]}
+ */
+function splitOtherNames(value) {
+  const parts = Array.isArray(value)
+    ? value.flatMap((v) => String(v || '').split(','))
+    : String(value || '').split(',');
+  const seen = new Set();
+  const result = [];
+  for (const part of parts) {
+    const cleaned = part.replace(/\s+/g, ' ').trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+  }
+  return result;
+}
+
+/**
+ * Normalize comma-separated alternate names into a canonical "a, b, c" string
+ * or null if empty.
+ * @param {string|string[]} value
+ * @param {number} maxLen
+ * @returns {string|null}
+ */
+function normalizeOtherNames(value, maxLen = 1000) {
+  if (value === undefined || value === null) return null;
+  const joined = splitOtherNames(value).join(', ');
+  if (!joined) return null;
+  return maxLen ? joined.slice(0, maxLen) : joined;
+}
+
+module.exports = {
+  normalizeOptionalString,
+  normalizeImageUrl,
+  splitOtherNames,
+  normalizeOtherNames,
+};

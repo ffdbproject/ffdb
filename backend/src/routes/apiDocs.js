@@ -88,7 +88,7 @@ router.get('/openapi.json', (req, res) => {
       },
       '/api/search': {
         get: {
-          summary: 'Search species by name',
+          summary: 'Search species by scientific, English, Bangla, or other names',
           parameters: [
             { name: 'q', in: 'query', required: true, schema: { type: 'string' } },
             { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1 } },
@@ -118,24 +118,41 @@ router.get('/openapi.json', (req, res) => {
           },
         },
       },
-      '/api/admin/gbif/search': {
+      '/api/admin/taxonomy-alerts': {
         get: {
-          summary: 'Search GBIF for species',
+          summary: 'List taxonomy name-change alerts',
           parameters: [
-            { name: 'q', in: 'query', required: true, schema: { type: 'string' } },
-            { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 20 } },
+            { name: 'status', in: 'query', schema: { type: 'string', enum: ['pending', 'approved', 'dismissed', 'all'] } },
+            { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 500 } },
           ],
           responses: {
-            200: { description: 'GBIF search results' },
+            200: { description: 'Taxonomy alerts and counts' },
           },
         },
       },
-      '/api/admin/gbif/species/{gbifKey}': {
-        get: {
-          summary: 'Fetch detailed GBIF species data',
-          parameters: [{ name: 'gbifKey', in: 'path', required: true, schema: { type: 'string' } }],
+      '/api/admin/taxonomy-audit/run': {
+        post: {
+          summary: 'Run a throttled GBIF + Wikipedia/Wikidata taxonomy audit batch',
           responses: {
-            200: { description: 'GBIF species payload' },
+            200: { description: 'Audit batch summary' },
+          },
+        },
+      },
+      '/api/admin/taxonomy-alerts/{id}/approve': {
+        post: {
+          summary: 'Approve a taxonomy alert and update the species scientific name',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: {
+            200: { description: 'Updated species scientific name' },
+          },
+        },
+      },
+      '/api/admin/taxonomy-alerts/{id}/dismiss': {
+        post: {
+          summary: 'Dismiss a taxonomy alert',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: {
+            200: { description: 'Alert dismissed' },
           },
         },
       },

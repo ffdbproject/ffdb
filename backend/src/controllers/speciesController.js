@@ -5,7 +5,7 @@
 
 const { pool } = require('../config/db');
 const { isAdminAuthorized, getUserFromRequest } = require('../utils/auth');
-const { normalizeOptionalString, normalizeImageUrl } = require('../utils/normalize');
+const { normalizeOptionalString, normalizeImageUrl, normalizeOtherNames } = require('../utils/normalize');
 const path = require('path');
 const fs = require('fs/promises');
 const redisClient = require('../utils/redisClient');
@@ -38,6 +38,7 @@ const FIELD_LIMITS = {
   scientific_name: 255,
   english_name: 255,
   bengali_name: 255,
+  other_names: 1000,
   description: 10000,
   habitat: 10000,
   image_url: 500,
@@ -322,6 +323,7 @@ async function getAllSpecies(req, res, next) {
         LOWER(s.scientific_name) LIKE $${paramIndex} OR
         LOWER(COALESCE(s.english_name, '')) LIKE $${paramIndex} OR
         LOWER(COALESCE(s.bengali_name, '')) LIKE $${paramIndex} OR
+        LOWER(COALESCE(s.other_names, '')) LIKE $${paramIndex} OR
         LOWER(COALESCE(t.family, '')) LIKE $${paramIndex} OR
         CAST(s.public_id AS TEXT) LIKE $${paramIndex} OR
         CAST(s.id AS TEXT) LIKE $${paramIndex}
@@ -499,6 +501,7 @@ async function getAllSpecies(req, res, next) {
         s.scientific_name,
         s.english_name,
         s.bengali_name,
+        s.other_names,
         s.category,
         s.origin,
         s.residency_status,
@@ -772,6 +775,7 @@ async function buildSpeciesDetailResponse(species) {
     scientific_name: species.scientific_name,
     english_name: species.english_name,
     bengali_name: species.bengali_name,
+    other_names: species.other_names || null,
     category: species.category,
     origin: species.origin,
     description: species.description,
@@ -891,6 +895,7 @@ async function createSpecies(req, res, next) {
     const scientific_name = normalizeRequiredString(req.body.scientific_name, FIELD_LIMITS.scientific_name);
     const english_name = normalizeOptionalString(req.body.english_name, FIELD_LIMITS.english_name);
     const bengali_name = normalizeOptionalString(req.body.bengali_name, FIELD_LIMITS.bengali_name);
+    const other_names = normalizeOtherNames(req.body.other_names, FIELD_LIMITS.other_names);
     const description = normalizeOptionalString(req.body.description, FIELD_LIMITS.description);
     const habitat = normalizeOptionalString(req.body.habitat, FIELD_LIMITS.habitat);
     const taxonomy = normalizeTaxonomy(req.body.taxonomy);
@@ -953,14 +958,15 @@ async function createSpecies(req, res, next) {
     // 1. Insert species
     const speciesResult = await client.query(
       `INSERT INTO species 
-        (scientific_name, english_name, bengali_name, category, origin, description, 
+        (scientific_name, english_name, bengali_name, other_names, category, origin, description, 
          habitat, conservation_status, conservation_status_year, bd_conservation_status, bd_conservation_status_year, residency_status, "references", external_links, location_coordinates, video_url, audio_url, audio_credit, status, published_at, contributed_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
        RETURNING *`,
       [
         scientific_name,
         english_name,
         bengali_name,
+        other_names,
         category,
         origin || 'native',
         description,
@@ -1096,6 +1102,9 @@ async function updateSpecies(req, res, next) {
     const bengali_name = req.body.bengali_name === undefined
       ? undefined
       : normalizeOptionalString(req.body.bengali_name, FIELD_LIMITS.bengali_name);
+    const other_names = req.body.other_names === undefined
+      ? undefined
+      : normalizeOtherNames(req.body.other_names, FIELD_LIMITS.other_names);
     const description = req.body.description === undefined
       ? undefined
       : (normalizeOptionalString(req.body.description, FIELD_LIMITS.description) || null);
@@ -1206,6 +1215,10 @@ async function updateSpecies(req, res, next) {
     if (bengali_name !== undefined) {
       updates.push(`bengali_name = $${paramIndex++}`);
       params.push(bengali_name);
+    }
+    if (other_names !== undefined) {
+      updates.push(`other_names = $${paramIndex++}`);
+      params.push(other_names);
     }
     if (category !== undefined) {
       updates.push(`category = $${paramIndex++}`);
@@ -1630,6 +1643,7 @@ async function createContribution(req, res, next) {
     const scientific_name = normalizeRequiredString(req.body.scientific_name, FIELD_LIMITS.scientific_name);
     const english_name = normalizeOptionalString(req.body.english_name, FIELD_LIMITS.english_name);
     const bengali_name = normalizeOptionalString(req.body.bengali_name, FIELD_LIMITS.bengali_name);
+    const other_names = normalizeOtherNames(req.body.other_names, FIELD_LIMITS.other_names);
     const description = normalizeOptionalString(req.body.description, FIELD_LIMITS.description);
     const habitat = normalizeOptionalString(req.body.habitat, FIELD_LIMITS.habitat);
     const taxonomy = normalizeTaxonomy(req.body.taxonomy);
@@ -1671,14 +1685,15 @@ async function createContribution(req, res, next) {
 
     const speciesResult = await client.query(
       `INSERT INTO species
-        (scientific_name, english_name, bengali_name, category, description,
+        (scientific_name, english_name, bengali_name, other_names, category, description,
          habitat, conservation_status, location_coordinates, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft')
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'draft')
        RETURNING id, scientific_name, status, created_at`,
       [
         scientific_name,
         english_name,
         bengali_name,
+        other_names,
         category,
         description,
         habitat,

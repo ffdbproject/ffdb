@@ -11,6 +11,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const { pool } = require('../config/db');
 const { getPublicOrigin } = require('../utils/origin');
+const { splitOtherNames } = require('../utils/normalize');
 
 const INDEX_HTML_PATH = path.join(__dirname, '..', '..', '..', 'frontend', 'dist', 'index.html');
 let cachedIndexTemplate = null;
@@ -77,6 +78,7 @@ function injectSpeciesMetaIntoHtml(templateHtml, meta) {
     jsonLd,
     breadcrumbJsonLd,
     articleJsonLd,
+    prerenderData,
     bodyHtml,
   } = meta;
 
@@ -111,24 +113,31 @@ function injectSpeciesMetaIntoHtml(templateHtml, meta) {
     <script data-server-rendered="true" type="application/ld+json">${safeJsonLdString(organizationJsonLd)}</script>
     <script data-server-rendered="true" type="application/ld+json">${safeJsonLdString(jsonLd)}</script>
     <script data-server-rendered="true" type="application/ld+json">${safeJsonLdString(breadcrumbJsonLd)}</script>
-    <script data-server-rendered="true" type="application/ld+json">${safeJsonLdString(articleJsonLd)}</script>
+    <script data-server-rendered="true" type="application/ld+json">${safeJsonLdString(articleJsonLd)}</script>${prerenderData ? `
+    <script data-server-rendered="true">window.__FFDB_PRERENDER__=${safeJsonLdString(prerenderData)};</script>` : ''}
   `.trim();
 
-  // Remove fallback SEO tags from the SPA shell to avoid duplicate OG/Twitter values.
+  // Remove fallback SEO tags from the SPA shell to avoid duplicate OG/Twitter values,
+  // and collapse leftover blank lines in <head> for clean formatted HTML output.
   let sanitized = templateHtml
     .replace(/<title[^>]*>[\s\S]*?<\/title>\s*/gi, '')
     .replace(/<meta[^>]+property=["']og:[^"']+["'][^>]*>\s*/gi, '')
     .replace(/<meta[^>]+name=["']twitter:[^"']+["'][^>]*>\s*/gi, '')
     .replace(/<meta[^>]+name=["']description["'][^>]*>\s*/gi, '')
     .replace(/<link[^>]+rel=["']canonical["'][^>]*>\s*/gi, '')
-    .replace(/<script[^>]+type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>\s*/gi, '');
+    .replace(/<script[^>]+type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>\s*/gi, '')
+    .replace(/\r?\n([ \t]*\r?\n){2,}/g, '\n');
 
   if (bodyHtml) {
-    sanitized = sanitized.replace(/<div\s+id=["']root["']\s*>\s*<\/div>/i, `<div id="root">\n${bodyHtml}\n</div>`);
+    const cleanBodyHtml = bodyHtml
+      .split(/\r?\n/)
+      .filter((line) => line.trim() !== '')
+      .join('\n');
+    sanitized = sanitized.replace(/<div\s+id=["']root["']\s*>\s*<\/div>/i, `<div id="root">\n${cleanBodyHtml}\n</div>`);
   }
 
   // Replace default title and inject fresh species metadata before closing head.
-  return sanitized.replace('</head>', `${injectedHead}\n</head>`);
+  return sanitized.replace('</head>', `    ${injectedHead.replace(/\n\s*/g, '\n    ')}\n  </head>`);
 }
 
 function injectStaticPageMetaIntoHtml(templateHtml, meta) {
@@ -345,17 +354,31 @@ async function generateSpeciesHtml(id, req) {
   //   WHERE s.public_id = $1 AND s.status = 'published'
   const result = await pool.query(
     `SELECT
+      s.id,
       s.public_id,
       s.scientific_name,
       s.english_name,
       s.bengali_name,
+      s.other_names,
       s.description,
       s.habitat,
+      s.origin,
+      s.residency_status,
       s.conservation_status,
+      s.conservation_status_year,
+      s.bd_conservation_status,
+      s.bd_conservation_status_year,
+      s."references",
+      s.external_links,
+      s.location_coordinates,
+      s.video_url,
+      s.audio_url,
+      s.audio_credit,
       s.category,
       s.created_at,
       s.updated_at,
       t.kingdom, t.phylum, t.class, t."order", t.family, t.genus,
+      t.taxonomic_authority, t.authority_year,
       i.image_url
     FROM species s
     LEFT JOIN taxonomy t ON t.species_id = s.id
@@ -369,6 +392,43 @@ async function generateSpeciesHtml(id, req) {
   }
 
   const s = result.rows[0];
+  const imagesRes = await pool.query(
+    `SELECT id, image_url, image_credit, sex, is_primary
+     FROM images
+     WHERE species_id = $1
+     ORDER BY is_primary DESC, id ASC`,
+    [s.id]
+  );
+  const allImages = imagesRes.rows || [];
+
+  const [prevRes, nextRes, relatedRes] = await Promise.all([
+    pool.query(
+      `SELECT public_id AS id, scientific_name, english_name, bengali_name
+       FROM species
+       WHERE status = 'published' AND public_id IS NOT NULL AND public_id < $1
+       ORDER BY public_id DESC LIMIT 1`,
+      [s.public_id]
+    ),
+    pool.query(
+      `SELECT public_id AS id, scientific_name, english_name, bengali_name
+       FROM species
+       WHERE status = 'published' AND public_id IS NOT NULL AND public_id > $1
+       ORDER BY public_id ASC LIMIT 1`,
+      [s.public_id]
+    ),
+    s.family
+      ? pool.query(
+          `SELECT s.public_id AS id, s.scientific_name, s.english_name, s.bengali_name,
+                  s.category, s.conservation_status, i.image_url AS primary_image
+           FROM species s
+           LEFT JOIN taxonomy t ON t.species_id = s.id
+           LEFT JOIN images i ON i.species_id = s.id AND i.is_primary = TRUE
+           WHERE t.family = $1 AND s.id <> $2 AND s.status = 'published'
+           ORDER BY s.public_id ASC LIMIT 4`,
+          [s.family, s.id]
+        )
+      : Promise.resolve({ rows: [] }),
+  ]);
   let displayName = '';
   if (s.english_name && s.bengali_name) {
     displayName = `${s.english_name} (${s.bengali_name})`;
@@ -413,11 +473,12 @@ async function generateSpeciesHtml(id, req) {
     logo: `${domain}/logo.png`,
   };
 
+  const otherNamesList = splitOtherNames(s.other_names);
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Taxon',
     name: s.scientific_name,
-    alternateName: [s.english_name, s.bengali_name].filter(Boolean),
+    alternateName: [s.english_name, s.bengali_name, ...otherNamesList].filter(Boolean),
     description: plainDescription || undefined,
     image: socialImageUrl,
     url: `${domain}/species/${id}`,
@@ -498,7 +559,7 @@ async function generateSpeciesHtml(id, req) {
     datePublished: s.created_at ? new Date(s.created_at).toISOString() : undefined,
     dateModified: s.updated_at ? new Date(s.updated_at).toISOString() : (s.created_at ? new Date(s.created_at).toISOString() : undefined),
     articleSection: s.category === 'flora' ? 'Flora' : (s.category === 'fauna' ? 'Fauna' : 'Species'),
-    keywords: [s.english_name, s.bengali_name, s.scientific_name, 'Bangladesh', 'biodiversity'].filter(Boolean).join(', '),
+    keywords: [s.english_name, s.bengali_name, ...otherNamesList, s.scientific_name, 'Bangladesh', 'biodiversity'].filter(Boolean).join(', '),
     about: {
       '@type': 'Taxon',
       name: s.scientific_name,
@@ -509,6 +570,17 @@ async function generateSpeciesHtml(id, req) {
   const socialTitle = displayName;
   const canonicalUrl = `${domain}/species/${id}`;
   const safeDisplayName = escapeHtml(displayName);
+
+  const coordsList = Array.isArray(s.location_coordinates) ? s.location_coordinates : [];
+  const extLinks = s.external_links && typeof s.external_links === 'object' ? s.external_links : {};
+  const extLinkEntries = Object.entries(extLinks).filter(([, url]) => typeof url === 'string' && /^https?:\/\//i.test(url));
+  const referencesHtml = typeof s.references === 'string' && s.references.trim()
+    ? s.references.replace(/<script[\s\S]*?<\/script>/gi, '').trim()
+    : '';
+  const authorityText = [s.taxonomic_authority, s.authority_year].filter(Boolean).join(', ');
+  const prevSpecies = prevRes.rows[0] || null;
+  const nextSpecies = nextRes.rows[0] || null;
+  const relatedList = relatedRes.rows || [];
 
   const bodyHtml = `
     <div class="app">
@@ -522,33 +594,128 @@ async function generateSpeciesHtml(id, req) {
             <div class="species-detail-info">
               <h1>${safeDisplayName}</h1>
               ${s.bengali_name ? `<p class="species-detail-bengali">${escapeHtml(s.bengali_name)}</p>` : ''}
-              <p class="species-detail-scientific">${escapeHtml(s.scientific_name)}</p>
+              ${otherNamesList.length > 0 ? `<p class="species-detail-other-names">${escapeHtml(otherNamesList.join(', '))}</p>` : ''}
+              <p class="species-detail-scientific">${escapeHtml(s.scientific_name)}${authorityText ? ` <span class="species-detail-authority">(${escapeHtml(authorityText)})</span>` : ''}</p>
               <div class="species-detail-badges">
                 <span class="species-card-category ${escapeHtml(s.category || '')}">${escapeHtml(s.category || 'Species')}</span>
+                ${s.origin ? `<span class="species-origin-badge">${escapeHtml(s.origin)}</span>` : ''}
+                ${s.residency_status ? `<span class="species-residency-badge">${escapeHtml(s.residency_status)}</span>` : ''}
                 ${s.conservation_status ? `<span class="conservation-badge ${escapeHtml(s.conservation_status.toLowerCase())}">${escapeHtml(s.conservation_status)}</span>` : ''}
               </div>
               ${plainDescription ? `<div class="species-detail-description">${escapeHtml(plainDescription)}</div>` : ''}
-              ${s.conservation_status ? `<div style="margin-bottom: 16px;"><strong style="font-size: 12px; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.5px;">Conservation Status</strong><p style="color: var(--text-secondary); font-size: 14px; margin-top: 4px;">${escapeHtml(s.conservation_status)}</p></div>` : ''}
-              ${s.habitat ? `<div style="margin-bottom: 20px;"><strong style="font-size: 12px; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.5px;">Habitat</strong><p style="color: var(--text-secondary); font-size: 14px; margin-top: 4px;">${escapeHtml(s.habitat)}</p></div>` : ''}
+              <div class="conservation-assessment-grid" style="margin-bottom: 20px;">
+                <div class="conservation-assessment-card">
+                  <span class="conservation-assessment-label">Global</span>
+                  <div class="conservation-assessment-value">${escapeHtml(s.conservation_status || 'Not assessed')}${s.conservation_status_year ? ` (${escapeHtml(s.conservation_status_year)})` : ''}</div>
+                </div>
+                <div class="conservation-assessment-card">
+                  <span class="conservation-assessment-label">Bangladesh</span>
+                  <div class="conservation-assessment-value">${escapeHtml(s.bd_conservation_status || 'Not assessed')}${s.bd_conservation_status_year ? ` (${escapeHtml(s.bd_conservation_status_year)})` : ''}</div>
+                </div>
+              </div>
+              ${s.habitat ? `<div style="margin-bottom: 20px;"><strong>Habitat</strong><p>${escapeHtml(s.habitat)}</p></div>` : ''}
+              ${s.family || s.order ? `<div class="species-detail-meta">${s.family ? `<div><span>Family</span><div>${escapeHtml(s.family)}</div></div>` : ''}${s.order ? `<div><span>Order</span><div>${escapeHtml(s.order)}</div></div>` : ''}</div>` : ''}
             </div>
           </div>
+          ${allImages.length > 1 ? `
+          <div class="section-header"><h2>Gallery</h2></div>
+          <div class="species-gallery">${allImages.map((img, idx) => `<figure><img src="${escapeHtml(resolvePublicImageUrl(img.image_url, domain))}" alt="${safeDisplayName} photo ${idx + 1}" />${img.image_credit ? `<figcaption>${escapeHtml(img.image_credit)}${img.sex ? ` (${escapeHtml(img.sex)})` : ''}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}
           ${s.kingdom || s.phylum || s.class || s.order || s.family || s.genus ? `
           <div class="section-header"><h2>Taxonomy</h2></div>
           <table class="taxonomy-table" id="taxonomy-table">
             <tbody>
-              ${s.kingdom ? `<tr><td>Kingdom</td><td>${escapeHtml(s.kingdom)}</td></tr>` : ''}
-              ${s.phylum ? `<tr><td>Phylum</td><td>${escapeHtml(s.phylum)}</td></tr>` : ''}
-              ${s.class ? `<tr><td>Class</td><td>${escapeHtml(s.class)}</td></tr>` : ''}
-              ${s.order ? `<tr><td>Order</td><td>${escapeHtml(s.order)}</td></tr>` : ''}
-              ${s.family ? `<tr><td>Family</td><td>${escapeHtml(s.family)}</td></tr>` : ''}
-              ${s.genus ? `<tr><td>Genus</td><td style="font-style: italic;">${escapeHtml(s.genus)}</td></tr>` : ''}
+              ${s.kingdom ? `<tr><td>Kingdom</td><td><a href="/species?kingdom=${encodeURIComponent(s.kingdom)}">${escapeHtml(s.kingdom)}</a></td></tr>` : ''}
+              ${s.phylum ? `<tr><td>Phylum</td><td><a href="/species?phylum=${encodeURIComponent(s.phylum)}">${escapeHtml(s.phylum)}</a></td></tr>` : ''}
+              ${s.class ? `<tr><td>Class</td><td><a href="/species?class=${encodeURIComponent(s.class)}">${escapeHtml(s.class)}</a></td></tr>` : ''}
+              ${s.order ? `<tr><td>Order</td><td><a href="/species?order=${encodeURIComponent(s.order)}">${escapeHtml(s.order)}</a></td></tr>` : ''}
+              ${s.family ? `<tr><td>Family</td><td><a href="/species?family=${encodeURIComponent(s.family)}">${escapeHtml(s.family)}</a></td></tr>` : ''}
+              ${s.genus ? `<tr><td>Genus</td><td style="font-style: italic;"><a href="/species?genus=${encodeURIComponent(s.genus)}">${escapeHtml(s.genus)}</a></td></tr>` : ''}
               <tr><td>Species</td><td style="font-style: italic;">${escapeHtml(s.scientific_name)}</td></tr>
+              ${authorityText ? `<tr><td>Authority</td><td>${escapeHtml(authorityText)}</td></tr>` : ''}
             </tbody>
           </table>` : ''}
+          ${s.audio_url || s.video_url ? `
+          <div class="section-header"><h2>Audio &amp; Video</h2></div>
+          <div>${s.audio_url ? `<p><a href="${escapeHtml(s.audio_url)}" rel="noopener noreferrer">Audio recording</a>${s.audio_credit ? ` — ${escapeHtml(s.audio_credit)}` : ''}</p>` : ''}${s.video_url ? `<p><a href="${escapeHtml(s.video_url)}" rel="noopener noreferrer">Video</a></p>` : ''}</div>` : ''}
+          ${coordsList.length > 0 ? `
+          <div class="section-header"><h2>Distribution in Bangladesh</h2></div>
+          <p>${coordsList.length} recorded observation location(s) in Bangladesh.</p>` : ''}
+          ${referencesHtml ? `
+          <div class="section-header"><h2>References</h2></div>
+          <div class="species-references">${referencesHtml}</div>` : ''}
+          ${extLinkEntries.length > 0 ? `
+          <div class="section-header"><h2>External Links</h2></div>
+          <ul>${extLinkEntries.map(([label, url]) => `<li><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a></li>`).join('')}</ul>` : ''}
+          ${prevSpecies || nextSpecies ? `
+          <nav aria-label="Species navigation">${prevSpecies ? `<a href="/species/${escapeHtml(prevSpecies.id)}">Previous: ${escapeHtml(prevSpecies.english_name || prevSpecies.scientific_name)}</a> ` : ''}${nextSpecies ? `<a href="/species/${escapeHtml(nextSpecies.id)}">Next: ${escapeHtml(nextSpecies.english_name || nextSpecies.scientific_name)}</a>` : ''}</nav>` : ''}
+          ${relatedList.length > 0 ? `
+          <div class="section-header"><h2>Related Species</h2></div>
+          <ul>${relatedList.map((rel) => `<li><a href="/species/${escapeHtml(rel.id)}">${escapeHtml(rel.english_name || rel.scientific_name)} (${escapeHtml(rel.scientific_name)})</a></li>`).join('')}</ul>` : ''}
         </div>
       </main>
+      <footer class="footer" id="main-footer">
+        <div class="footer-content">
+          <div class="footer-links">
+            <a href="/team">Team</a>
+            <a href="/contribute">Contribute</a>
+            <a href="/report-problem">Report a Problem</a>
+            <a href="/api-docs">API Docs</a>
+            <a href="/privacy">Privacy Policy</a>
+            <a href="/terms">Terms of Service</a>
+            <a href="/contact">Contact Us</a>
+          </div>
+          <p>© ${new Date().getFullYear()} Flora and Fauna Database of Bangladesh (FFDB). Content licensed under <a href="https://creativecommons.org/licenses/by/4.0/" rel="license noopener noreferrer">CC BY 4.0</a>.</p>
+        </div>
+      </footer>
     </div>
   `.trim();
+
+  const prerenderData = {
+    id: s.public_id,
+    public_id: s.public_id,
+    scientific_name: s.scientific_name,
+    english_name: s.english_name,
+    bengali_name: s.bengali_name,
+    other_names: s.other_names || null,
+    category: s.category,
+    origin: s.origin || null,
+    residency_status: s.residency_status || null,
+    description: s.description || null,
+    habitat: s.habitat || null,
+    conservation_status: s.conservation_status || null,
+    conservation_status_year: s.conservation_status_year || null,
+    bd_conservation_status: s.bd_conservation_status || null,
+    bd_conservation_status_year: s.bd_conservation_status_year || null,
+    references: s.references || null,
+    external_links: s.external_links || {},
+    video_url: s.video_url || null,
+    audio_url: s.audio_url || null,
+    audio_credit: s.audio_credit || null,
+    status: 'published',
+    taxonomy: {
+      kingdom: s.kingdom || null,
+      phylum: s.phylum || null,
+      class: s.class || null,
+      order: s.order || null,
+      family: s.family || null,
+      genus: s.genus || null,
+      taxonomic_authority: s.taxonomic_authority || null,
+      authority_year: s.authority_year || null,
+    },
+    images: allImages.length > 0
+      ? allImages.map((img) => ({
+          id: img.id,
+          image_url: img.image_url,
+          image_credit: img.image_credit || null,
+          sex: img.sex || null,
+          is_primary: Boolean(img.is_primary),
+        }))
+      : (s.image_url ? [{ image_url: s.image_url, is_primary: true }] : []),
+    location_coordinates: Array.isArray(s.location_coordinates) ? s.location_coordinates : [],
+    previous_species: prevRes.rows[0] || null,
+    next_species: nextRes.rows[0] || null,
+    related_species: relatedRes.rows || [],
+  };
 
   const template = await getIndexTemplate();
   return injectSpeciesMetaIntoHtml(template, {
@@ -564,6 +731,7 @@ async function generateSpeciesHtml(id, req) {
     jsonLd,
     breadcrumbJsonLd,
     articleJsonLd,
+    prerenderData,
     bodyHtml,
   });
 }

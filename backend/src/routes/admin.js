@@ -17,6 +17,12 @@ const {
 const { login, logout, getMe } = require('../controllers/adminController');
 const { getAdminNotice, updateNotice } = require('../controllers/noticeController');
 const { exportDatabase, importDatabase } = require('../controllers/databaseController');
+const {
+	getTaxonomyAlerts,
+	runTaxonomyAudit,
+	approveAlert,
+	dismissAlert,
+} = require('../controllers/taxonomyAuditController');
 const { adminAuth, requireAdmin, requireContributor } = require('../middleware/adminAuth');
 const { loginLimiter } = require('../middleware/rateLimiter');
 const multer = require('multer');
@@ -54,5 +60,11 @@ router.post('/team', requireAdmin, createTeamMember);
 router.put('/team/:id', requireAdmin, updateTeamMember);
 router.delete('/team/:id', requireAdmin, deleteTeamMember);
 router.post('/team/:id/delete', requireAdmin, deleteTeamMember);
+
+// --- Taxonomy Audit & Alerts (admin only) ---
+router.get('/taxonomy-alerts', requireAdmin, getTaxonomyAlerts);
+router.post('/taxonomy-audit/run', requireAdmin, runTaxonomyAudit);
+router.post('/taxonomy-alerts/:id/approve', requireAdmin, approveAlert);
+router.post('/taxonomy-alerts/:id/dismiss', requireAdmin, dismissAlert);
 
 module.exports = router;

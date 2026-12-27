@@ -24,7 +24,7 @@ function skipBots(req, _res) {
   
   // Priority 2: Fallback to direct user-agent check
   const userAgent = (req.get('user-agent') || '').toLowerCase();
-  const botPattern = /bot|crawler|spider|crawling|facebookexternalhit|facebot|twitterbot|slackbot|linkedinbot|discordbot|applebot|whatsapp|telegrambot|googlebot|bingbot|yandexbot/i;
+  const botPattern = /bot|crawler|spider|crawling|google-inspectiontool|googleother|storebot-google|apis-google|mediapartners-google|feedfetcher-google|chatgpt-user|claude-user|perplexity-user|facebookexternalhit|facebot|twitterbot|slackbot|linkedinbot|discordbot|applebot|whatsapp|telegrambot|googlebot|bingbot|yandexbot/i;
   return botPattern.test(userAgent);
 }
 

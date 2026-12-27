@@ -16,6 +16,7 @@ const EMPTY_FORM = {
   scientific_name: '',
   english_name: '',
   bengali_name: '',
+  other_names: '',
   category: 'flora',
   description: '',
   habitat: '',
@@ -266,6 +267,17 @@ export default function ContributePage() {
                 placeholder="e.g. বাঘ"
               />
             </div>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="contrib-other-names">Other Names (comma-separated)</label>
+            <input
+              id="contrib-other-names"
+              className="form-control"
+              value={formData.other_names}
+              onChange={(e) => updateField('other_names', e.target.value)}
+              placeholder="e.g. Royal Bengal Tiger, ডোরাকাটা বাঘ"
+            />
           </div>
 
           <div className="form-row">

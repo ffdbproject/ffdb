@@ -10,9 +10,9 @@ export function getAdminTabs(userRole) {
       { id: 'dashboard', label: 'Dashboard' },
       { id: 'species', label: 'Manage Species' },
       { id: 'reports', label: 'Reports' },
+      { id: 'taxonomy', label: 'Taxonomy' },
       { id: 'team', label: 'Team' },
       { id: 'notice', label: 'Site Notice' },
-      { id: 'gbif', label: 'Import from GBIF' },
     ];
   }
   if (userRole === 'contributor') {

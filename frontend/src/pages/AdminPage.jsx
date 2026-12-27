@@ -16,7 +16,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import { speciesAPI, gbifAPI, authAPI, teamAPI, noticeAPI } from '../services/api';
+import { speciesAPI, authAPI, teamAPI, noticeAPI, taxonomyAPI } from '../services/api';
 import SafeImage from '../components/SafeImage';
 import RichTextEditor from '../components/RichTextEditor';
 import LoadingSpinner from './_SharedLoading';
@@ -46,6 +46,7 @@ const EMPTY_FORM = {
   scientific_name: '',
   english_name: '',
   bengali_name: '',
+  other_names: '',
   category: 'flora',
   origin: 'native',
   description: '',
@@ -152,9 +153,9 @@ export default function AdminPage() {
         {activeTab === 'dashboard' && <DashboardTab userRole={userRole} />}
         {activeTab === 'species'   && <SpeciesManagerTab userRole={userRole} />}
         {activeTab === 'reports'   && <ReportsManagerTab />}
+        {activeTab === 'taxonomy'  && <TaxonomyAlertsTab />}
         {activeTab === 'team'      && <TeamManagerTab />}
         {activeTab === 'notice'    && <NoticeManagerTab />}
-        {activeTab === 'gbif'      && <GBIFImportTab />}
       </div>
     </div>
   );
@@ -404,6 +405,7 @@ function SpeciesManagerTab({ userRole = 'admin' }) {
         scientific_name: s.scientific_name || '',
         english_name: s.english_name || '',
         bengali_name: s.bengali_name || '',
+        other_names: s.other_names || '',
         category: s.category || 'flora',
         origin: s.origin || 'native',
         description: s.description || '',
@@ -529,6 +531,7 @@ function SpeciesManagerTab({ userRole = 'admin' }) {
       scientific_name: formData.scientific_name,
       english_name: formData.english_name,
       bengali_name: formData.bengali_name,
+      other_names: formData.other_names,
       category: formData.category,
       origin: formData.origin || 'native',
       description: formData.description,
@@ -853,305 +856,6 @@ function SpeciesManagerTab({ userRole = 'admin' }) {
           onClose={() => setShowForm(false)}
         />
       )}
-    </div>
-  );
-}
-
-// ============================================================
-//  GBIF IMPORT TAB — Search GBIF + Preview + Import as Draft
-// ============================================================
-function GBIFImportTab() {
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState([]);
-  const [searching, setSearching] = useState(false);
-  const [totalResults, setTotalResults] = useState(0);
-
-  // Preview / import state
-  const [preview, setPreview] = useState(null);
-  const [importing, setImporting] = useState(false);
-  const [toast, setToast] = useState(null);
-
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 3500);
-  };
-
-  // Search GBIF
-  const handleSearch = async (e) => {
-    e?.preventDefault();
-    if (!query.trim() || query.trim().length < 2) return;
-    setSearching(true);
-    setResults([]);
-    setPreview(null);
-    try {
-      const res = await gbifAPI.search(query, 15);
-      setResults(res.data || []);
-      setTotalResults(res.totalResults || 0);
-    } catch {
-      showToast('GBIF search failed', 'error');
-    } finally {
-      setSearching(false);
-    }
-  };
-
-  // Fetch detailed GBIF species and show preview
-  const handlePreview = async (gbifKey) => {
-    setImporting(true);
-    try {
-      const res = await gbifAPI.getSpecies(gbifKey);
-      setPreview(res.data);
-    } catch {
-      showToast('Could not fetch GBIF details', 'error');
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  // Import into FFDB as draft
-  const handleImport = async () => {
-    if (!preview) return;
-    setImporting(true);
-    try {
-      const payload = {
-        scientific_name: preview.scientific_name,
-        english_name: preview.english_name,
-        bengali_name: preview.bengali_name,
-        category: preview.category || 'flora',
-        description: preview.description,
-        habitat: preview.habitat || '',
-        conservation_status: preview.conservation_status,
-        status: 'draft',
-        taxonomy: preview.taxonomy,
-        images: preview.gbif_images?.map((img, idx) => ({
-          image_url: img.url,
-          image_credit: [img.creator, img.rightsHolder, img.license, img.source]
-            .filter(Boolean)
-            .join(' · '),
-          is_primary: idx === 0,
-        })) || [],
-      };
-      await speciesAPI.create(payload);
-      showToast(`"${preview.scientific_name}" imported as draft!`);
-      setPreview(null);
-    } catch (err) {
-      showToast(err.message || 'Import failed', 'error');
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  return (
-    <div>
-      {toast && <Toast message={toast.message} type={toast.type} />}
-
-      <div className="admin-section-header" style={{ marginBottom: '20px' }}>
-        <div>
-          <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '4px' }}>Import from GBIF</h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: 0 }}>
-            Search the <a href="https://www.gbif.org" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-primary)', textDecoration: 'underline' }}>Global Biodiversity Information Facility</a> and import species data into FFDB as a draft.
-          </p>
-        </div>
-      </div>
-
-      {/* Search bar */}
-      <form onSubmit={handleSearch} style={{ marginBottom: '28px' }}>
-        <div className="search-bar-wrap" style={{ maxWidth: '640px' }}>
-          <svg className="search-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-          <input
-            type="search"
-            id="gbif-search-input"
-            placeholder="Search GBIF (e.g. Panthera tigris, Mangifera indica)"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <button type="submit" className="search-bar-btn" disabled={searching}>
-            {searching ? 'Searching...' : 'Search'}
-          </button>
-        </div>
-      </form>
-
-      {/* Initial empty prompt before first search */}
-      {!searching && results.length === 0 && !query && (
-        <div style={{
-          background: 'var(--bg-card)',
-          border: '1px dashed var(--border-color)',
-          borderRadius: 'var(--radius)',
-          padding: '40px 24px',
-          textAlign: 'center',
-          color: 'var(--text-muted)',
-          maxWidth: '640px',
-        }}>
-          <div style={{ fontWeight: 600, fontSize: '15px', color: 'var(--text-primary)', marginBottom: '6px' }}>
-            Search by scientific or common name
-          </div>
-          <p style={{ margin: 0, fontSize: '13.5px' }}>
-            Select any matching record to preview its taxonomy, description, and reference images before importing as a draft.
-          </p>
-        </div>
-      )}
-
-      {/* Layout: results + preview side by side */}
-      <div className="gbif-layout" style={{ display: 'grid', gridTemplateColumns: preview ? '1fr 1fr' : '1fr', gap: '24px', alignItems: 'start' }}>
-        {/* Results list */}
-        {results.length > 0 && (
-          <div>
-            <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px', fontWeight: 500 }}>
-              Showing {results.length} of {totalResults.toLocaleString()} results
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {results.map((r) => (
-                <button
-                  key={r.gbif_key}
-                  type="button"
-                  onClick={() => handlePreview(r.gbif_key)}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '12px',
-                    padding: '14px 18px',
-                    background: preview?.gbif_key === r.gbif_key ? 'var(--accent-subtle)' : 'var(--bg-card)',
-                    border: `1px solid ${preview?.gbif_key === r.gbif_key ? 'var(--accent-primary)' : 'var(--border-color)'}`,
-                    borderRadius: 'var(--radius-sm)',
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                    width: '100%',
-                    transition: 'var(--transition-fast)',
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: '14px', fontStyle: 'italic', color: 'var(--text-primary)' }}>{r.scientific_name}</div>
-                    {r.english_name && <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginTop: '2px' }}>{r.english_name}</div>}
-                    <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '3px' }}>
-                      {[r.family, r.order, r.kingdom].filter(Boolean).join(' · ')}
-                    </div>
-                  </div>
-                  <span className="status-badge draft" style={{ flexShrink: 0 }}>
-                    {r.status}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Search empty state */}
-        {!searching && results.length === 0 && query && (
-          <div className="empty-state" style={{ padding: '60px 20px' }}>
-            <div className="empty-state-icon">No Result</div>
-            <h3>No results</h3>
-            <p>Try a different search term.</p>
-          </div>
-        )}
-
-        {/* Preview panel */}
-        {preview && (
-          <div style={{
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            borderRadius: 'var(--radius)',
-            padding: '24px',
-            position: 'sticky',
-            top: '76px',
-            boxShadow: 'var(--shadow)',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: '20px' }}>
-              <div>
-                <h3 style={{ fontSize: '20px', fontWeight: 700, fontStyle: 'italic', marginBottom: '4px' }}>
-                  {preview.scientific_name}
-                </h3>
-                {preview.english_name && (
-                  <div style={{ fontSize: '15px', color: 'var(--text-secondary)' }}>{preview.english_name}</div>
-                )}
-                {preview.bengali_name && (
-                  <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '2px' }}>{preview.bengali_name}</div>
-                )}
-              </div>
-              {preview.category && (
-                <span className={`species-card-category ${preview.category}`} style={{ position: 'static' }}>
-                  {preview.category}
-                </span>
-              )}
-            </div>
-
-            {/* Taxonomy */}
-            {preview.taxonomy && (
-              <table className="taxonomy-table" style={{ marginBottom: '16px' }}>
-                <tbody>
-                  {Object.entries(preview.taxonomy).map(([key, val]) => val ? (
-                    <tr key={key}>
-                      <td>{key}</td>
-                      <td>{val}</td>
-                    </tr>
-                  ) : null)}
-                </tbody>
-              </table>
-            )}
-
-            {/* Description */}
-            {preview.description && (
-              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: '16px', maxHeight: '120px', overflow: 'auto' }}>
-                {preview.description.substring(0, 500)}{preview.description.length > 500 ? '…' : ''}
-              </p>
-            )}
-
-            {/* Conservation status */}
-            {preview.conservation_status && (
-              <div style={{ marginBottom: '16px', fontSize: '13px' }}>
-                <strong>Conservation Status: </strong>
-                <span className={`conservation-badge ${preview.conservation_status.toLowerCase()}`}>
-                  {preview.conservation_status}
-                </span>
-              </div>
-            )}
-
-            {/* GBIF images preview */}
-            {preview.gbif_images?.length > 0 && (
-              <div style={{ marginBottom: '16px' }}>
-                <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  GBIF Images ({preview.gbif_images.length})
-                </div>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  {preview.gbif_images.slice(0, 4).map((img, i) => (
-                    <SafeImage
-                      key={i}
-                      src={img.url}
-                      alt={`GBIF image ${i + 1}`}
-                      style={{
-                        width: '80px',
-                        height: '60px',
-                        objectFit: 'cover',
-                        borderRadius: '6px',
-                        border: '1px solid var(--border-color)',
-                      }}
-                      onError={(e) => { e.target.style.display = 'none'; }}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Import button */}
-            <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
-              <button
-                className="btn btn-primary"
-                id="btn-gbif-import"
-                onClick={handleImport}
-                disabled={importing}
-                style={{ flex: 1 }}
-              >
-                {importing ? 'Importing...' : 'Import as Draft'}
-              </button>
-              <button className="btn btn-secondary" onClick={() => setPreview(null)}>
-                Close
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
     </div>
   );
 }
@@ -2220,6 +1924,17 @@ function SpeciesFormModal({ formData, setFormData, pendingImages, setPendingImag
             </div>
           </div>
 
+          <div className="form-group">
+            <label htmlFor="form-other-names">Other Names (comma-separated)</label>
+            <input
+              id="form-other-names"
+              className="form-control"
+              value={formData.other_names}
+              onChange={(e) => updateField('other_names', e.target.value)}
+              placeholder="e.g. Royal Bengal Tiger, ডোরাকাটা বাঘ"
+            />
+          </div>
+
           <div className="form-row">
             <div className="form-group">
               <label htmlFor="form-category">Category *</label>
@@ -2656,6 +2371,233 @@ function StatusBadge({ status }) {
       <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: STATUS_COLORS[status] }} />
       {STATUS_LABELS[status] || status}
     </span>
+  );
+}
+
+function TaxonomyAlertsTab() {
+  const [alerts, setAlerts] = useState([]);
+  const [counts, setCounts] = useState({ pending: 0, approved: 0, dismissed: 0 });
+  const [statusFilter, setStatusFilter] = useState('pending');
+  const [loading, setLoading] = useState(true);
+  const [auditing, setAuditing] = useState(false);
+  const [busyId, setBusyId] = useState(null);
+  const [lastAuditSummary, setLastAuditSummary] = useState(null);
+  const [schemaWarning, setSchemaWarning] = useState('');
+  const [toast, setToast] = useState(null);
+
+  const showToast = (message, type = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const fetchAlerts = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await taxonomyAPI.listAlerts(statusFilter);
+      const payload = res.data || {};
+      setAlerts(payload.alerts || []);
+      setCounts(payload.counts || { pending: 0, approved: 0, dismissed: 0 });
+      setLastAuditSummary(payload.lastAuditSummary || null);
+      setSchemaWarning(payload.schemaReady === false ? (payload.schemaMessage || 'Taxonomy audit migration required.') : '');
+    } catch (err) {
+      showToast(err.message || 'Failed to load taxonomy alerts', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [statusFilter]);
+
+  useEffect(() => {
+    fetchAlerts();
+  }, [fetchAlerts]);
+
+  const handleRunAudit = async () => {
+    setAuditing(true);
+    try {
+      const res = await taxonomyAPI.runAudit({ limit: 50, force: false });
+      showToast(res.message || 'Taxonomy audit completed');
+      await fetchAlerts();
+    } catch (err) {
+      showToast(err.message || 'Taxonomy audit failed', 'error');
+    } finally {
+      setAuditing(false);
+    }
+  };
+
+  const handleApprove = async (alert) => {
+    setBusyId(alert.id);
+    try {
+      const res = await taxonomyAPI.approveAlert(alert.id);
+      showToast(res.message || `Updated to ${alert.suggested_name}`);
+      await fetchAlerts();
+    } catch (err) {
+      showToast(err.message || 'Failed to apply taxonomy update', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDismiss = async (alert) => {
+    setBusyId(alert.id);
+    try {
+      await taxonomyAPI.dismissAlert(alert.id);
+      showToast('Taxonomy alert dismissed');
+      await fetchAlerts();
+    } catch (err) {
+      showToast(err.message || 'Failed to dismiss alert', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div style={{ animation: 'fadeIn 0.3s ease' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap', marginBottom: '20px' }}>
+        <div>
+          <h1 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '6px' }}>Taxonomy Audit & Alerts</h1>
+          <p style={{ fontSize: '14px', color: 'var(--text-secondary)', margin: 0 }}>
+            Nightly throttled checks against GBIF Backbone Taxonomy flag accepted scientific name changes for review.
+          </p>
+          {lastAuditSummary && (
+            <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '6px', marginBottom: 0 }}>
+              Last run: checked {lastAuditSummary.checked} species, flagged {lastAuditSummary.flagged} update(s)
+              {lastAuditSummary.finishedAt ? ` (${new Date(lastAuditSummary.finishedAt).toLocaleString()})` : ''}.
+            </p>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onClick={handleRunAudit}
+          disabled={auditing}
+        >
+          {auditing ? 'Checking GBIF...' : 'Run Batch Check (50)'}
+        </button>
+      </div>
+
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '20px' }}>
+        {[
+          { id: 'pending', label: `Pending (${counts.pending || 0})` },
+          { id: 'approved', label: `Approved (${counts.approved || 0})` },
+          { id: 'dismissed', label: `Dismissed (${counts.dismissed || 0})` },
+          { id: 'all', label: 'All' },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setStatusFilter(tab.id)}
+            className={statusFilter === tab.id ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {schemaWarning && (
+        <div style={{
+          padding: '12px 16px',
+          marginBottom: '16px',
+          borderRadius: 'var(--radius-sm)',
+          background: 'rgba(217, 119, 6, 0.1)',
+          border: '1px solid rgba(217, 119, 6, 0.35)',
+          color: '#b45309',
+          fontSize: '13px',
+          fontWeight: 500,
+        }}>
+          {schemaWarning}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="loading-state">Loading taxonomy alerts...</div>
+      ) : alerts.length === 0 ? (
+        <div style={{
+          padding: '40px 24px',
+          textAlign: 'center',
+          background: 'var(--bg-surface)',
+          border: '1px solid var(--border)',
+          borderRadius: 'var(--radius-md)',
+          color: 'var(--text-secondary)',
+        }}>
+          No {statusFilter === 'all' ? '' : `${statusFilter} `}taxonomy alerts found.
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gap: '12px' }}>
+          {alerts.map((alert) => (
+            <div
+              key={alert.id}
+              style={{
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border)',
+                borderRadius: 'var(--radius-md)',
+                padding: '16px 20px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '16px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ minWidth: '240px', flex: '1 1 320px' }}>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                  #{alert.public_id || alert.species_id} · {alert.english_name || 'Unnamed'} · {alert.category}
+                </div>
+                <div style={{ fontSize: '15px', lineHeight: 1.5 }}>
+                  <span style={{ fontStyle: 'italic', color: 'var(--text-secondary)' }}>{alert.current_name}</span>
+                  <span style={{ margin: '0 8px', color: 'var(--text-muted)' }}>→</span>
+                  <strong style={{ fontStyle: 'italic', color: 'var(--accent-primary)' }}>{alert.suggested_name}</strong>
+                  {(alert.suggested_authority || alert.suggested_year) && (
+                    <span style={{ fontSize: '13px', color: 'var(--text-secondary)', marginLeft: '6px' }}>
+                      ({[alert.suggested_authority, alert.suggested_year].filter(Boolean).join(', ')})
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  Source:{' '}
+                  {alert.external_key ? (
+                    <a
+                      href={`https://www.gbif.org/species/${alert.external_key}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: 'var(--accent-primary)', textDecoration: 'underline' }}
+                    >
+                      GBIF #{alert.external_key}
+                    </a>
+                  ) : (
+                    alert.source.toUpperCase()
+                  )}
+                  {alert.match_confidence != null && ` · Confidence ${alert.match_confidence}%`}
+                  {alert.status !== 'pending' && ` · Status: ${alert.status}`}
+                </div>
+              </div>
+
+              {alert.status === 'pending' && (
+                <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={busyId === alert.id}
+                    onClick={() => handleApprove(alert)}
+                  >
+                    {busyId === alert.id ? 'Applying...' : 'Approve & Update'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={busyId === alert.id}
+                    onClick={() => handleDismiss(alert)}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {toast && <Toast message={toast.message} type={toast.type} />}
+    </div>
   );
 }
 

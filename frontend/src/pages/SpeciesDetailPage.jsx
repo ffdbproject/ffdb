@@ -500,7 +500,13 @@ export default function SpeciesDetailPage({ isPreview = false }) {
         setSpecies(res.data);
         setEditForm(res.data ? { ...res.data } : null);
       } catch (err) {
-        setError(err.message);
+        const prerendered = !isPreviewMode && typeof window !== 'undefined' ? window.__FFDB_PRERENDER__ : null;
+        if (prerendered && String(prerendered.public_id) === String(id)) {
+          setSpecies(prerendered);
+          setEditForm({ ...prerendered });
+        } else {
+          setError(err.message);
+        }
       } finally {
         setLoading(false);
       }
@@ -919,12 +925,17 @@ export default function SpeciesDetailPage({ isPreview = false }) {
   const socialImageUrl = directImageUrl || fallbackImageUrl;
   const isFallbackSocialImage = !directImageUrl;
   
+  const otherNamesList = String(species.other_names || '')
+    .split(',')
+    .map((n) => n.trim())
+    .filter(Boolean);
+
   // JSON-LD Structured Data — Taxon schema for flora/fauna
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Taxon",
     "name": species.scientific_name,
-    "alternateName": [species.english_name, species.bengali_name].filter(Boolean),
+    "alternateName": [species.english_name, species.bengali_name, ...otherNamesList].filter(Boolean),
     "description": species.description,
     "image": socialImageUrl,
     "url": canonicalUrl,
@@ -1004,7 +1015,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
     datePublished: (species.published_at || species.created_at) ? new Date(species.published_at || species.created_at).toISOString() : undefined,
     dateModified: species.updated_at ? new Date(species.updated_at).toISOString() : (species.created_at ? new Date(species.created_at).toISOString() : undefined),
     articleSection: species.category === 'flora' ? 'Flora' : (species.category === 'fauna' ? 'Fauna' : 'Species'),
-    keywords: [species.english_name, species.bengali_name, species.scientific_name, 'Bangladesh', 'biodiversity'].filter(Boolean).join(', '),
+    keywords: [species.english_name, species.bengali_name, ...otherNamesList, species.scientific_name, 'Bangladesh', 'biodiversity'].filter(Boolean).join(', '),
     about: {
       '@type': 'Taxon',
       name: species.scientific_name,
@@ -1301,7 +1312,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
       <Helmet>
         <title>{pageTitle}</title>
         <meta name="description" content={pageDescription} />
-        <meta name="keywords" content={`${species.english_name}, ${species.bengali_name}, ${species.scientific_name}, ${species.category}, Bangladesh, flora, fauna`} />
+        <meta name="keywords" content={[species.english_name, species.bengali_name, ...otherNamesList, species.scientific_name, species.category, 'Bangladesh', 'flora', 'fauna'].filter(Boolean).join(', ')} />
         <meta name="author" content="FFDB" />
         <meta property="og:title" content={socialTitle} />
         <meta property="og:description" content={pageDescription} />
@@ -1703,6 +1714,19 @@ export default function SpeciesDetailPage({ isPreview = false }) {
           <p className="species-detail-scientific">
             <em>{species.scientific_name}</em>
           </p>
+          {otherNamesList.length > 0 && (
+            <p style={{ fontSize: '13.5px', color: 'var(--text-secondary)', marginTop: '-6px', marginBottom: '12px' }}>
+              <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Other Names:</span>{' '}
+              {otherNamesList.map((name, idx) => (
+                <span key={`${name}-${idx}`}>
+                  {idx > 0 && ', '}
+                  <span style={/[\u0980-\u09FF]/.test(name) ? { fontFamily: "'Noto Serif Bengali', serif", fontSize: '14.5px' } : undefined}>
+                    {name}
+                  </span>
+                </span>
+              ))}
+            </p>
+          )}
 
           <div className="species-detail-badges">
             <span className={`species-card-category ${species.category}`} style={{ position: 'static' }}>
@@ -2620,6 +2644,18 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                   </label>
 
                   <label>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '5px', fontWeight: 600 }}>Other Names (comma-separated)</div>
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={editForm.other_names || ''}
+                      onChange={(e) => handleFormChange({ other_names: e.target.value })}
+                      style={{ width: '100%' }}
+                      placeholder="e.g. Royal Bengal Tiger, ডোরাকাটা বাঘ"
+                    />
+                  </label>
+
+                  <label>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '5px', fontWeight: 600 }}>Category *</div>
                     <select
                       className="form-control"
@@ -3231,6 +3267,7 @@ export default function SpeciesDetailPage({ isPreview = false }) {
                         scientific_name: editForm.scientific_name,
                         english_name: editForm.english_name,
                         bengali_name: editForm.bengali_name,
+                        other_names: editForm.other_names,
                         category: editForm.category,
                         origin: editForm.origin,
                         conservation_status: editForm.conservation_status,

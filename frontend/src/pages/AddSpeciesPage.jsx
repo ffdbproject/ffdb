@@ -10,6 +10,7 @@ const EMPTY_FORM = {
   scientific_name: '',
   english_name: '',
   bengali_name: '',
+  other_names: '',
   category: 'flora',
   origin: 'native',
   conservation_status: '',
@@ -156,6 +157,7 @@ export default function AddSpeciesPage() {
         scientific_name: data.scientific_name || prev.scientific_name,
         english_name: data.english_name || prev.english_name,
         bengali_name: data.bengali_name || prev.bengali_name,
+        other_names: data.other_names || prev.other_names,
         category: data.category || prev.category,
         origin: data.origin || prev.origin,
         conservation_status: data.conservation_status || prev.conservation_status,
@@ -241,6 +243,7 @@ export default function AddSpeciesPage() {
         scientific_name: formData.scientific_name,
         english_name: formData.english_name,
         bengali_name: formData.bengali_name,
+        other_names: formData.other_names,
         category: formData.category,
         origin: formData.origin,
         conservation_status: formData.conservation_status,
@@ -454,6 +457,17 @@ export default function AddSpeciesPage() {
                 placeholder="e.g. বাঘ"
               />
             </div>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="form-other-names">Other Names (comma-separated)</label>
+            <input
+              id="form-other-names"
+              className="form-control"
+              value={formData.other_names}
+              onChange={(e) => updateField('other_names', e.target.value)}
+              placeholder="e.g. Royal Bengal Tiger, ডোরাকাটা বাঘ"
+            />
           </div>
 
           <div className="form-row">

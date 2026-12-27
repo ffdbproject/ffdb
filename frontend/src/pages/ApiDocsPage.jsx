@@ -5,11 +5,11 @@ const endpointGroups = [
     title: 'Public data',
     items: [
       { method: 'GET', path: '/api/health', summary: 'Health check' },
-      { method: 'GET', path: '/api/public/data-dump?format=json|csv|dwca', summary: 'Bulk download published species dataset (JSON, CSV, or Darwin Core Archive ZIP) with Bangla names, taxonomy authority, conservation assessments, images, audio, video, references, and links' },
+      { method: 'GET', path: '/api/public/data-dump?format=json|csv|dwca', summary: 'Bulk download published species dataset (JSON, CSV, or Darwin Core Archive ZIP) with Bangla names, other names, taxonomy authority, conservation assessments, images, audio, video, references, and links' },
       { method: 'GET', path: '/api/species', summary: 'List published species with pagination and AND-combined filters (category, group, conservation_status, bd_conservation_status, origin, residency_status, taxonomy)' },
       { method: 'GET', path: '/api/species/:id', summary: 'Fetch a single species with taxonomy and images (including credit and optional specimen sex)' },
       { method: 'POST', path: '/api/species/contribute', summary: 'Public contribution endpoint (always stored as draft)' },
-      { method: 'GET', path: '/api/search?q=term', summary: 'Search by scientific, English, or Bangla name' },
+      { method: 'GET', path: '/api/search?q=term', summary: 'Search by scientific, English, Bangla, or other names' },
       { method: 'GET', path: '/api/search/suggest?q=term', summary: 'Autocomplete suggestions for the header search' },
       { method: 'GET', path: '/api/team', summary: 'List public team members' },
       { method: 'GET', path: '/sitemap.xml', summary: 'XML sitemap for published species and key pages' },
@@ -29,14 +29,16 @@ const endpointGroups = [
       { method: 'POST', path: '/api/species/:id/upload', summary: 'Upload a species image file (supports optional image_credit and sex: male | female | both)' },
       { method: 'GET', path: '/api/species/stats/overview', summary: 'Get dashboard statistics' },
       { method: 'POST', path: '/api/admin/enrich/:id', summary: 'Trigger backend enrichment for a species' },
-      { method: 'GET', path: '/api/admin/gbif/search?q=term', summary: 'Search GBIF from the admin panel' },
-      { method: 'GET', path: '/api/admin/gbif/species/:gbifKey', summary: 'Fetch detailed GBIF species data' },
       { method: 'GET', path: '/api/admin/database/export', summary: 'Export full database (JSON, CSV, or XLSX)' },
       { method: 'POST', path: '/api/admin/database/import', summary: 'Import species records from JSON/CSV/XLSX file' },
       { method: 'GET', path: '/api/admin/team', summary: 'Get team members (admin view)' },
       { method: 'POST', path: '/api/admin/team', summary: 'Create a team member' },
       { method: 'PUT', path: '/api/admin/team/:id', summary: 'Update a team member' },
       { method: 'POST', path: '/api/admin/team/:id/delete', summary: 'Delete a team member' },
+      { method: 'GET', path: '/api/admin/taxonomy-alerts', summary: 'List pending/reviewed GBIF taxonomy name-change alerts' },
+      { method: 'POST', path: '/api/admin/taxonomy-audit/run', summary: 'Trigger a throttled GBIF taxonomy audit batch' },
+      { method: 'POST', path: '/api/admin/taxonomy-alerts/:id/approve', summary: 'Approve a taxonomy alert and update the species scientific name' },
+      { method: 'POST', path: '/api/admin/taxonomy-alerts/:id/dismiss', summary: 'Dismiss a taxonomy alert' },
     ],
   },
 ];
@@ -99,7 +101,7 @@ export default function ApiDocsPage() {
       </div>
 
       <div className="docs-grid">
-        <section className="docs-card">
+        <section className="docs-card docs-card-full">
           <h2>Quick start</h2>
           <pre className="docs-code-block"><code>{`# Bulk download complete dataset (JSON format)
 curl "${siteOrigin || 'https://your-domain.com'}/api/public/data-dump?format=json" -o ffdb-dataset.json
@@ -137,6 +139,7 @@ curl ${siteOrigin || 'https://your-domain.com'}/api/search/suggest?q=pan`}</code
       "scientific_name": "Panthera tigris",
       "english_name": "Bengal Tiger",
       "bengali_name": "বাঘ",
+      "other_names": "Royal Bengal Tiger, ডোরাকাটা বাঘ",
       "category": "fauna",
       "origin": "native",
       "conservation_status": "EN",
@@ -164,24 +167,43 @@ curl ${siteOrigin || 'https://your-domain.com'}/api/search/suggest?q=pan`}</code
         </section>
 
         <section className="docs-card">
-          <h2>CSV &amp; Darwin Core Archive (DwCA)</h2>
-          <p>
-            The CSV download includes the same public species metadata as JSON,
-            flattened into columns with a UTF-8 BOM for spreadsheet compatibility.
-            The DwCA option (<code>?format=dwca</code>) exports a standard ZIP archive
-            containing <code>meta.xml</code>, <code>eml.xml</code>, <code>taxa.txt</code>,
-            and <code>multimedia.txt</code> for GBIF and biodiversity repositories.
-          </p>
-          <pre className="docs-code-block"><code>{`public_id, scientific_name, english_name, bengali_name,
-category, origin, conservation_status, conservation_status_year,
-bd_conservation_status, bd_conservation_status_year, residency_status,
-kingdom, phylum, class, order, family, genus,
-taxonomic_authority, authority_year, description, habitat,
-primary_image, images, location_coordinates, external_links, references,
-status, published_at, created_at, updated_at`}</code></pre>
+          <h2>Search response shape</h2>
+          <pre className="docs-code-block"><code>{`// GET /api/search?q=tiger
+{
+  "success": true,
+  "query": "tiger",
+  "data": [
+    {
+      "id": "SP-0003",
+      "scientific_name": "Panthera tigris",
+      "english_name": "Bengal Tiger",
+      "bengali_name": "বাঘ",
+      "other_names": "Royal Bengal Tiger, ডোরাকাটা বাঘ",
+      "category": "fauna",
+      "conservation_status": "EN",
+      "conservation_status_year": 2022,
+      "bd_conservation_status": "EN",
+      "bd_conservation_status_year": 2015,
+      "habitat": "Sundarbans mangrove forests",
+      "status": "published",
+      "created_at": "2025-12-01T10:30:00.000Z",
+      "family": "Felidae",
+      "genus": "Panthera",
+      "primary_image": "https://upload.wikimedia.org/..."
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 20,
+    "totalRecords": 1,
+    "totalPages": 1,
+    "hasNextPage": false,
+    "hasPreviousPage": false
+  }
+}`}</code></pre>
         </section>
 
-        <section className="docs-card">
+        <section className="docs-card docs-card-full">
           <h2>Detail response shape</h2>
           <pre className="docs-code-block"><code>{`// GET /api/species/SP-0003
 {
@@ -192,6 +214,7 @@ status, published_at, created_at, updated_at`}</code></pre>
     "scientific_name": "Panthera tigris",
     "english_name": "Bengal Tiger",
     "bengali_name": "বাঘ",
+    "other_names": "Royal Bengal Tiger, ডোরাকাটা বাঘ",
     "category": "fauna",
     "origin": "native",
     "description": "<p>A large cat species...</p>",
@@ -238,40 +261,22 @@ status, published_at, created_at, updated_at`}</code></pre>
 }`}</code></pre>
         </section>
 
-        <section className="docs-card">
-          <h2>Search response shape</h2>
-          <pre className="docs-code-block"><code>{`// GET /api/search?q=tiger
-{
-  "success": true,
-  "query": "tiger",
-  "data": [
-    {
-      "id": "SP-0003",
-      "scientific_name": "Panthera tigris",
-      "english_name": "Bengal Tiger",
-      "bengali_name": "বাঘ",
-      "category": "fauna",
-      "conservation_status": "EN",
-      "conservation_status_year": 2022,
-      "bd_conservation_status": "EN",
-      "bd_conservation_status_year": 2015,
-      "habitat": "Sundarbans mangrove forests",
-      "status": "published",
-      "created_at": "2025-12-01T10:30:00.000Z",
-      "family": "Felidae",
-      "genus": "Panthera",
-      "primary_image": "https://upload.wikimedia.org/..."
-    }
-  ],
-  "pagination": {
-    "page": 1,
-    "limit": 20,
-    "totalRecords": 1,
-    "totalPages": 1,
-    "hasNextPage": false,
-    "hasPreviousPage": false
-  }
-}`}</code></pre>
+        <section className="docs-card docs-card-full">
+          <h2>CSV &amp; Darwin Core Archive (DwCA)</h2>
+          <p>
+            The CSV download includes the same public species metadata as JSON,
+            flattened into columns with a UTF-8 BOM for spreadsheet compatibility.
+            The DwCA option (<code>?format=dwca</code>) exports a standard ZIP archive
+            containing <code>meta.xml</code>, <code>eml.xml</code>, <code>taxa.txt</code>,
+            and <code>multimedia.txt</code> for GBIF and biodiversity repositories.
+          </p>
+          <pre className="docs-code-block"><code>{`public_id, scientific_name, english_name, bengali_name, other_names,
+category, origin, conservation_status, conservation_status_year,
+bd_conservation_status, bd_conservation_status_year, residency_status,
+kingdom, phylum, class, order, family, genus,
+taxonomic_authority, authority_year, description, habitat,
+primary_image, images, location_coordinates, external_links, references,
+status, published_at, created_at, updated_at`}</code></pre>
         </section>
 
         <section className="docs-card">

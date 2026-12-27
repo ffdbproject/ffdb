@@ -65,10 +65,22 @@ async function request(endpoint, options = {}) {
 
   try {
     const response = await fetch(url, config);
-    const data = await response.json();
+    const rawText = await response.text();
+    let data = {};
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = { message: response.ok ? 'Invalid JSON response from server' : `HTTP ${response.status}` };
+      }
+    }
 
     if (!response.ok) {
       throw new Error(data.message || `HTTP ${response.status}`);
+    }
+
+    if (!rawText) {
+      throw new Error(`Empty response from server (HTTP ${response.status})`);
     }
 
     return data;
@@ -336,6 +348,32 @@ export const databaseAPI = {
     return request('/admin/database/import', {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  },
+};
+
+// ============================================================
+// TAXONOMY AUDIT API (Admin)
+// ============================================================
+
+export const taxonomyAPI = {
+  listAlerts(status = 'pending', limit = 100) {
+    return request(`/admin/taxonomy-alerts?status=${encodeURIComponent(status)}&limit=${encodeURIComponent(limit)}`);
+  },
+  runAudit(payload = { limit: 50, force: false }) {
+    return request('/admin/taxonomy-audit/run', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  approveAlert(id) {
+    return request(`/admin/taxonomy-alerts/${id}/approve`, {
+      method: 'POST',
+    });
+  },
+  dismissAlert(id) {
+    return request(`/admin/taxonomy-alerts/${id}/dismiss`, {
+      method: 'POST',
     });
   },
 };

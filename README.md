@@ -191,7 +191,7 @@ Full interactive documentation is available at `/api-docs` and `/api/openapi.jso
 
 - **Python (`pyffdb`):** [github.com/ffdbproject/pyffdb](https://github.com/ffdbproject/pyffdb) — cached offline dataset loader, polite rate limiting, optional `pandas` DataFrames, and Jupyter notebooks.
 - **R (`rffdb`):** [github.com/ffdbproject/rffdb](https://github.com/ffdbproject/rffdb) — cached `data.frame` API client with `httr2` retry/backoff and R Markdown examples.
-- **Browser Extension (`FFDB Companion`):** Manifest V3 extension for Chrome, Edge, Brave, and Firefox with right-click species lookup and live **In FFDB / Contribute +** badges on Wikipedia, GBIF, and iNaturalist.
+- **Browser Extension (`FFDB Companion`):** [https://github.com/ffdbproject/ffdb-companion](https://github.com/ffdbproject/ffdb-companion) — Manifest V3 extension for Chrome, Edge, Brave, and Firefox with right-click species lookup and live **In FFDB / Contribute +** badges on Wikipedia, GBIF, and iNaturalist.
 
 ---
 
